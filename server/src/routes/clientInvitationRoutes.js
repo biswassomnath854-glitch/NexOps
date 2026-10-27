@@ -48,5 +48,6 @@ router.get("/", clientInvitationController.getInvitations);
 router.get("/:invitationId", clientInvitationController.getInvitationById);
 
 router.post("/:invitationId/revoke", clientInvitationController.revokeInvitation);
+router.post("/:invitationId/resend", clientInvitationController.resendInvitation);
 
 module.exports = router;

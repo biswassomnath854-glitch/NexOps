@@ -10,6 +10,8 @@ export const clientInvitationsApi = {
     apiClient.get(API_ENDPOINTS.CLIENT_INVITATIONS.BY_ID(id)),
   revokeInvitation: (id) =>
     apiClient.post(API_ENDPOINTS.CLIENT_INVITATIONS.REVOKE(id)),
+  resendInvitation: (id) =>
+    apiClient.post(API_ENDPOINTS.CLIENT_INVITATIONS.RESEND(id)),
   verifyInvitation: (token) =>
     apiClient.get(API_ENDPOINTS.CLIENT_INVITATIONS.VERIFY(token)),
   acceptInvitation: (data) =>

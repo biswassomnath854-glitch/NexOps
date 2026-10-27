@@ -80,6 +80,7 @@ export const API_ENDPOINTS = {
     BASE: '/client-invitations',
     BY_ID: (id) => `/client-invitations/${id}`,
     REVOKE: (id) => `/client-invitations/${id}/revoke`,
+    RESEND: (id) => `/client-invitations/${id}/resend`,
     VERIFY: (token) => `/auth/invitations/${token}`,
     ACCEPT: '/auth/invitations/accept',
   },

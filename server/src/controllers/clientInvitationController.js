@@ -74,6 +74,23 @@ const revokeInvitation = async (req, res, next) => {
   }
 };
 
+const resendInvitation = async (req, res, next) => {
+  try {
+    const result = await clientInvitationService.resendInvitation(
+      req.params.invitationId,
+      req.user
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Client invitation link reissued successfully.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const verifyInvitation = async (req, res, next) => {
   try {
     const verification = await clientInvitationService.verifyInvitationToken(
@@ -116,6 +133,7 @@ module.exports = {
   getInvitations,
   getInvitationById,
   revokeInvitation,
+  resendInvitation,
   verifyInvitation,
   acceptInvitation,
 };

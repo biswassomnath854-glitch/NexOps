@@ -118,11 +118,47 @@ const createInvitation = async (data, currentUser) => {
       existingPending.status = "EXPIRED";
       await existingPending.save();
     } else {
-      throw createServiceError(
-        "An active pending invitation already exists for this email address.",
-        409,
-        "INVITATION_CONFLICT"
-      );
+      // Re-issue a fresh token and invitation link for this pending invitation
+      const rawToken = generateToken();
+      const tokenHash = hashToken(rawToken);
+      const expiresAt = new Date(Date.now() + CLIENT_INVITATION_TTL_HOURS * 60 * 60 * 1000);
+
+      existingPending.tokenHash = tokenHash;
+      existingPending.expiresAt = expiresAt;
+      existingPending.invitedBy = currentUser.id;
+      if (projectId !== undefined) {
+        existingPending.projectId = projectId || null;
+      }
+      await existingPending.save();
+
+      const updatedInvitation = await ClientInvitation.findByPk(existingPending.id, {
+        include: [
+          {
+            model: Organization,
+            as: "organization",
+            attributes: ["id", "name"],
+          },
+          {
+            model: Project,
+            as: "project",
+            attributes: ["id", "name"],
+          },
+          {
+            model: User,
+            as: "inviter",
+            attributes: ["id", "firstName", "lastName", "email"],
+          },
+        ],
+      });
+
+      const invitationLink = buildInvitationLink(rawToken);
+
+      return {
+        invitation: updatedInvitation,
+        invitationLink,
+        expiresAt,
+        isReissued: true,
+      };
     }
   }
 
@@ -400,6 +436,87 @@ const revokeInvitation = async (invitationId, currentUser) => {
   await invitation.save();
 
   return invitation;
+};
+
+/**
+ * Resend / regenerate a fresh invitation link for a client invitation.
+ */
+const resendInvitation = async (invitationId, currentUser) => {
+  const allowedRoles = ["SUPER_ADMIN", "ADMIN"];
+  if (!currentUser || !allowedRoles.includes(currentUser.role)) {
+    throw createServiceError(
+      "Only Administrators can resend client invitations.",
+      403,
+      "FORBIDDEN"
+    );
+  }
+
+  const invitation = await ClientInvitation.findByPk(invitationId);
+  if (!invitation) {
+    throw createServiceError("Invitation not found.", 404, "INVITATION_NOT_FOUND");
+  }
+
+  if (currentUser.role !== "SUPER_ADMIN" && invitation.organizationId !== currentUser.organizationId) {
+    throw createServiceError(
+      "You do not have access to this invitation.",
+      403,
+      "CROSS_ORGANIZATION_ACCESS"
+    );
+  }
+
+  if (invitation.status === "ACCEPTED") {
+    throw createServiceError(
+      "Accepted invitations cannot be reissued.",
+      400,
+      "INVITATION_ALREADY_ACCEPTED"
+    );
+  }
+
+  if (invitation.status === "REVOKED") {
+    throw createServiceError(
+      "Revoked invitations cannot be reissued. Please create a new invitation.",
+      400,
+      "INVITATION_REVOKED"
+    );
+  }
+
+  const rawToken = generateToken();
+  const tokenHash = hashToken(rawToken);
+  const expiresAt = new Date(Date.now() + CLIENT_INVITATION_TTL_HOURS * 60 * 60 * 1000);
+
+  invitation.tokenHash = tokenHash;
+  invitation.expiresAt = expiresAt;
+  invitation.status = "PENDING";
+  invitation.invitedBy = currentUser.id;
+  await invitation.save();
+
+  const updatedInvitation = await ClientInvitation.findByPk(invitation.id, {
+    include: [
+      {
+        model: Organization,
+        as: "organization",
+        attributes: ["id", "name"],
+      },
+      {
+        model: Project,
+        as: "project",
+        attributes: ["id", "name"],
+      },
+      {
+        model: User,
+        as: "inviter",
+        attributes: ["id", "firstName", "lastName", "email"],
+      },
+    ],
+  });
+
+  const invitationLink = buildInvitationLink(rawToken);
+
+  return {
+    invitation: updatedInvitation,
+    invitationLink,
+    expiresAt,
+  };
 };
 
 /**
@@ -681,6 +798,7 @@ module.exports = {
   getInvitations,
   getInvitationById,
   revokeInvitation,
+  resendInvitation,
   verifyInvitationToken,
   acceptInvitation,
 };

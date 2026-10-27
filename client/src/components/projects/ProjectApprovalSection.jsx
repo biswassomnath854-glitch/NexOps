@@ -12,6 +12,9 @@ import {
   Info,
   MessageSquareQuote,
   ArrowRight,
+  Copy,
+  Mail,
+  ExternalLink,
 } from 'lucide-react'
 import { projectsApi } from '@/api/endpoints/projects'
 import { usersApi } from '@/api/endpoints/users'
@@ -42,10 +45,31 @@ export function ProjectApprovalSection({
   const [actionNotes, setActionNotes] = useState('')
   const [selectedClientId, setSelectedClientId] = useState('')
   const [revokeTarget, setRevokeTarget] = useState(null)
+  const [isInviteOpen, setIsInviteOpen] = useState(false)
 
   const showToast = (message, type = 'success') => {
     setFeedback({ message, type })
     setTimeout(() => setFeedback(null), 4000)
+  }
+
+  const handleCopyPortalLink = (url) => {
+    try {
+      if (navigator?.clipboard?.writeText) {
+        navigator.clipboard.writeText(url)
+      } else {
+        const textarea = document.createElement('textarea')
+        textarea.value = url
+        textarea.style.position = 'fixed'
+        textarea.style.opacity = '0'
+        document.body.appendChild(textarea)
+        textarea.select()
+        document.execCommand('copy')
+        document.body.removeChild(textarea)
+      }
+      showToast('Client Portal URL copied to clipboard!')
+    } catch {
+      showToast('Could not copy link to clipboard.', 'error')
+    }
   }
 
   const loadData = useCallback(async () => {
@@ -332,6 +356,59 @@ export function ProjectApprovalSection({
             </div>
           </div>
 
+          {/* Published Client Portal Live Banner */}
+          {approvalData.publicationStatus === 'PUBLISHED' && (
+            <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-50/80 to-indigo-50/60 border border-emerald-200/80 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <Globe className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold text-slate-900">
+                      Client Portal is Live
+                    </span>
+                    <Badge variant="success" className="text-[10px]">
+                      Published
+                    </Badge>
+                  </div>
+                  <p className="text-[11px] text-slate-600 font-mono mt-0.5 select-all">
+                    {typeof window !== 'undefined'
+                      ? `${window.location.origin}/client/projects/${projectId}`
+                      : `/client/projects/${projectId}`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <Button
+                  variant="outline"
+                  size="xs"
+                  onClick={() =>
+                    handleCopyPortalLink(
+                      `${window.location.origin}/client/projects/${projectId}`
+                    )
+                  }
+                  className="text-xs font-semibold text-emerald-700 border-emerald-300 hover:bg-emerald-50 h-8 px-2.5"
+                >
+                  <Copy className="w-3.5 h-3.5 mr-1" />
+                  Copy Portal URL
+                </Button>
+                <Button
+                  variant="primary"
+                  size="xs"
+                  onClick={() =>
+                    window.open(`/client/projects/${projectId}`, '_blank')
+                  }
+                  className="text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white h-8 px-2.5"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 mr-1" />
+                  Open Portal
+                </Button>
+              </div>
+            </div>
+          )}
+
           {/* Notes display */}
           {approvalData.approvalNotes && (
             <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200/70 text-xs text-amber-900 flex items-start gap-2">
@@ -418,6 +495,19 @@ export function ProjectApprovalSection({
                 Unpublish Project
               </Button>
             )}
+
+            {isAdmin && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setIsInviteOpen(true)}
+                className="text-indigo-600 border-indigo-200 hover:bg-indigo-50 text-xs font-semibold sm:ml-auto"
+                title="Generate an onboarding invitation link for an external client"
+              >
+                <Mail className="w-3.5 h-3.5 mr-1.5" />
+                Invite Client &amp; Get Link
+              </Button>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -435,19 +525,30 @@ export function ProjectApprovalSection({
           </div>
 
           {isAdmin && (
-            <Button
-              variant="outline"
-              size="xs"
-              onClick={() => {
-                setSelectedClientId('')
-                setActionNotes('')
-                setModalType('grant')
-              }}
-              className="text-xs font-semibold text-indigo-600 border-indigo-200 hover:bg-indigo-50"
-            >
-              <UserPlus className="w-3.5 h-3.5 mr-1" />
-              Assign Client User
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => setIsInviteOpen(true)}
+                className="text-xs font-semibold text-indigo-600 border-indigo-200 hover:bg-indigo-50"
+              >
+                <Mail className="w-3.5 h-3.5 mr-1" />
+                Invite Client Link
+              </Button>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => {
+                  setSelectedClientId('')
+                  setActionNotes('')
+                  setModalType('grant')
+                }}
+                className="text-xs font-semibold text-slate-700 border-slate-200 hover:bg-slate-50"
+              >
+                <UserPlus className="w-3.5 h-3.5 mr-1" />
+                Assign Existing Account
+              </Button>
+            </div>
           )}
         </CardHeader>
 
@@ -519,12 +620,36 @@ export function ProjectApprovalSection({
       </Card>
 
       {/* Project-Specific Client Invitations */}
-      {isAdmin && (
+      {isAdmin ? (
         <ClientInvitationManager
           projectId={projectId}
           projectName={approvalData?.name}
+          isInviteOpen={isInviteOpen}
+          onCloseInvite={() => setIsInviteOpen(false)}
           onInvitationCreated={loadData}
         />
+      ) : (
+        <Card className="border border-slate-200 shadow-xs overflow-hidden">
+          <CardHeader className="bg-slate-50/70 border-b border-slate-100 py-3.5 px-6">
+            <CardTitle className="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <Mail className="w-4 h-4 text-indigo-500" />
+              Client Invitations &amp; Onboarding Links
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-6">
+            <div className="p-4 rounded-xl bg-amber-50/60 border border-amber-200/70 flex items-start gap-3">
+              <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <div className="text-xs text-amber-900 leading-relaxed">
+                <p className="font-semibold text-amber-950">
+                  Administrator Privileges Required
+                </p>
+                <p className="mt-0.5 text-amber-800">
+                  Issuing external client invitation links requires Administrator privileges. Please contact an organization administrator to generate an invitation link for this project.
+                </p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
       )}
 
       {/* Client Deliverable Feedback Overview Card */}
@@ -642,9 +767,26 @@ export function ProjectApprovalSection({
                   Select Client Account:
                 </label>
                 {availableClients.length === 0 ? (
-                  <p className="text-xs text-amber-700 bg-amber-50 p-2.5 rounded-lg border border-amber-200">
-                    No active CLIENT users found in this organization. Create a CLIENT user in Administration &gt; Users first.
-                  </p>
+                  <div className="space-y-2.5">
+                    <p className="text-xs text-amber-700 bg-amber-50 p-2.5 rounded-lg border border-amber-200">
+                      No active CLIENT users exist in this organization yet.
+                    </p>
+                    {isAdmin && (
+                      <Button
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        onClick={() => {
+                          setModalType(null)
+                          setIsInviteOpen(true)
+                        }}
+                        className="w-full text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center gap-1.5"
+                      >
+                        <Mail className="w-3.5 h-3.5" />
+                        Generate Client Invitation Link Instead
+                      </Button>
+                    )}
+                  </div>
                 ) : (
                   <select
                     value={selectedClientId}

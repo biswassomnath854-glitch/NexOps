@@ -27,6 +27,8 @@ export function ClientInvitationManager({
   projectName = null,
   _compact = false,
   onInvitationCreated = null,
+  isInviteOpen = false,
+  onCloseInvite = null,
 }) {
   const [invitations, setInvitations] = useState([])
   const [projects, setProjects] = useState([])
@@ -45,6 +47,7 @@ export function ClientInvitationManager({
   // Newly created invitation link modal state
   const [createdResult, setCreatedResult] = useState(null)
   const [copied, setCopied] = useState(false)
+  const [reissuingId, setReissuingId] = useState(null)
 
   // Revoke modal state
   const [revokeTarget, setRevokeTarget] = useState(null)
@@ -53,6 +56,18 @@ export function ClientInvitationManager({
   const showToast = (message, type = 'success') => {
     setFeedback({ message, type })
     setTimeout(() => setFeedback(null), 4000)
+  }
+
+  useEffect(() => {
+    if (isInviteOpen) {
+      setCreateError('')
+      setIsInviteModalOpen(true)
+    }
+  }, [isInviteOpen])
+
+  const closeInviteModal = () => {
+    setIsInviteModalOpen(false)
+    if (onCloseInvite) onCloseInvite()
   }
 
   const loadData = useCallback(async () => {
@@ -101,6 +116,7 @@ export function ClientInvitationManager({
 
       const res = await clientInvitationsApi.createInvitation(payload)
       const data = res.data?.data || res.data
+      const link = data?.invitationLink
 
       setCreatedResult({
         email: trimmedEmail,
@@ -109,15 +125,22 @@ export function ClientInvitationManager({
           projects.find((p) => p.id === (projectId || selectedProjectId))?.name ||
           'Organization-level',
         expiresAt: data?.expiresAt || data?.invitation?.expiresAt,
-        invitationLink: data?.invitationLink,
+        invitationLink: link,
       })
 
-      setIsInviteModalOpen(false)
+      closeInviteModal()
       setInviteEmail('')
       setSelectedProjectId(projectId || '')
       loadData()
       if (onInvitationCreated) onInvitationCreated()
-      showToast('Client invitation created successfully.')
+      if (link) {
+        handleCopyLink(link)
+      }
+      showToast(
+        data?.isReissued
+          ? `Existing invitation for ${trimmedEmail} reissued & link copied to clipboard!`
+          : 'Client invitation created & link copied to clipboard!'
+      )
     } catch (err) {
       const code = err.response?.data?.code
       let msg =
@@ -126,7 +149,7 @@ export function ClientInvitationManager({
         'Failed to create invitation.'
 
       if (code === 'INVITATION_CONFLICT') {
-        msg = 'An active pending invitation already exists for this email address.'
+        msg = 'An active pending invitation already exists for this email address. Use "Copy Link" on the pending invitation row.'
       } else if (code === 'ACCOUNT_ROLE_CONFLICT') {
         msg = 'A user with this email already exists as an internal workspace member.'
       } else if (code === 'CROSS_ORGANIZATION_ACCOUNT_CONFLICT') {
@@ -172,6 +195,39 @@ export function ClientInvitationManager({
     } else {
       fallbackCopy(link)
       markCopied()
+    }
+  }
+
+  const handleResendOrCopy = async (inv) => {
+    setReissuingId(inv.id)
+    try {
+      const res = await clientInvitationsApi.resendInvitation(inv.id)
+      const data = res.data?.data || res.data
+      const link = data?.invitationLink
+
+      setCreatedResult({
+        email: inv.email,
+        projectName: inv.project?.name || projectName || 'Organization-level',
+        expiresAt: data?.expiresAt || data?.invitation?.expiresAt,
+        invitationLink: link,
+      })
+
+      if (link) {
+        handleCopyLink(link)
+        showToast(`Invitation link for ${inv.email} generated & copied to clipboard!`)
+      } else {
+        showToast(`Fresh invitation link generated for ${inv.email}.`)
+      }
+
+      loadData()
+    } catch (err) {
+      const msg =
+        err.response?.data?.message ||
+        err.message ||
+        'Failed to generate invitation link.'
+      showToast(msg, 'error')
+    } finally {
+      setReissuingId(null)
     }
   }
 
@@ -401,15 +457,29 @@ export function ClientInvitationManager({
                         </td>
                         <td className="py-3 px-4 text-right">
                           {isPending && (
-                            <Button
-                              variant="ghost"
-                              size="xs"
-                              onClick={() => setRevokeTarget(inv)}
-                              className="text-rose-600 hover:bg-rose-50 text-[11px] h-7 px-2"
-                            >
-                              <Ban className="w-3 h-3 mr-1" />
-                              Revoke
-                            </Button>
+                            <div className="flex items-center justify-end gap-1.5">
+                              <Button
+                                variant="outline"
+                                size="xs"
+                                onClick={() => handleResendOrCopy(inv)}
+                                disabled={reissuingId === inv.id}
+                                className="text-indigo-600 border-indigo-200 hover:bg-indigo-50 text-[11px] h-7 px-2 font-medium"
+                                title="Get fresh single-use invitation link and copy to clipboard"
+                              >
+                                <Copy className={`w-3 h-3 mr-1 ${reissuingId === inv.id ? 'animate-spin' : ''}`} />
+                                {reissuingId === inv.id ? 'Generating...' : 'Copy Link'}
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="xs"
+                                onClick={() => setRevokeTarget(inv)}
+                                className="text-rose-600 hover:bg-rose-50 text-[11px] h-7 px-2"
+                                title="Revoke this invitation"
+                              >
+                                <Ban className="w-3 h-3 mr-1" />
+                                Revoke
+                              </Button>
+                            </div>
                           )}
                         </td>
                       </tr>
@@ -437,7 +507,7 @@ export function ClientInvitationManager({
                 </p>
               </div>
               <button
-                onClick={() => setIsInviteModalOpen(false)}
+                onClick={closeInviteModal}
                 className="text-slate-400 hover:text-slate-600"
               >
                 <X className="w-4 h-4" />
@@ -504,7 +574,7 @@ export function ClientInvitationManager({
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => setIsInviteModalOpen(false)}
+                  onClick={closeInviteModal}
                   className="text-xs"
                 >
                   Cancel
