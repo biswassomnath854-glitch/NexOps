@@ -169,8 +169,8 @@ export function ProjectCard({
     typeof project.progress === 'number'
       ? Math.round(project.progress)
       : totalTaskCount && totalTaskCount > 0
-      ? Math.round((completedTaskCount / totalTaskCount) * 100)
-      : null
+        ? Math.round((completedTaskCount / totalTaskCount) * 100)
+        : null
 
   // Member count if provided in data
   const memberCount = Array.isArray(project.members) ? project.members.length : null
@@ -260,16 +260,21 @@ export function ProjectCard({
         </div>
 
         {/* 6. Footer Actions */}
-        <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => onManageMembers?.(project)}
-            className="text-xs text-slate-600 hover:text-slate-900 p-1.5 h-8 flex items-center gap-1.5 font-medium"
-          >
-            <Users className="w-3.5 h-3.5" />
-            <span>Team</span>
-          </Button>
+        <div
+          className={`flex items-center gap-2 pt-3 border-t border-slate-100 ${onManageMembers ? 'justify-between' : 'justify-end'
+            }`}
+        >
+          {onManageMembers && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onManageMembers(project)}
+              className="text-xs text-slate-600 hover:text-slate-900 p-1.5 h-8 flex items-center gap-1.5 font-medium"
+            >
+              <Users className="w-3.5 h-3.5" />
+              <span>Team</span>
+            </Button>
+          )}
 
           <Button
             variant="secondary"

@@ -1,4 +1,5 @@
 const userService = require("../services/userService");
+const organizationJoinRequestService = require("../services/organizationJoinRequestService");
 
 const getUsers = async (req, res, next) => {
   try {
@@ -111,6 +112,58 @@ const deleteUser = async (req, res, next) => {
   }
 };
 
+const getJoinRequests = async (req, res, next) => {
+  try {
+    const result = await organizationJoinRequestService.listJoinRequests(
+      req.user,
+      { status: req.query.status }
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Join requests retrieved successfully.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const approveJoinRequest = async (req, res, next) => {
+  try {
+    const result = await organizationJoinRequestService.approveJoinRequest(
+      req.params.requestId,
+      req.user,
+      req.body
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "User confirmed and added to organization.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const rejectJoinRequest = async (req, res, next) => {
+  try {
+    const result = await organizationJoinRequestService.rejectJoinRequest(
+      req.params.requestId,
+      req.user
+    );
+
+    return res.status(200).json({
+      success: true,
+      message: "Join request declined.",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getUsers,
   getUserById,
@@ -118,4 +171,7 @@ module.exports = {
   updateUser,
   updateUserStatus,
   deleteUser,
+  getJoinRequests,
+  approveJoinRequest,
+  rejectJoinRequest,
 };

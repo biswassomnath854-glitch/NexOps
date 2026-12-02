@@ -227,11 +227,29 @@ const validateUpdateUserStatus = (data) => {
   return updateUserStatusSchema.validate(data);
 };
 
+const approveJoinRequestSchema = Joi.object({
+  role: Joi.string()
+    .valid("SUPER_ADMIN", "ADMIN", "MANAGER", "TEAM_LEAD", "EMPLOYEE", "VIEWER")
+    .optional()
+    .default("EMPLOYEE")
+    .messages({
+      "any.only": "Role must be a valid internal role.",
+    }),
+
+  departmentId: uuidSchema.optional().allow(null).messages({
+    "string.guid": "Department ID must be a valid UUID.",
+  }),
+}).options({
+  abortEarly: false,
+  stripUnknown: true,
+});
+
 module.exports = {
   uuidSchema,
   createUserSchema,
   updateUserSchema,
   updateUserStatusSchema,
+  approveJoinRequestSchema,
   validateUuidParam,
   validateCreateUser,
   validateUpdateUser,

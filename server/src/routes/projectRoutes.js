@@ -99,6 +99,20 @@ router.get(
 );
 
 /*
+ * Single Project Workspace View
+ *
+ * Accessible to internal management in the same org or assigned project members.
+ * Blocked for CLIENT users and non-member employees/viewers.
+ */
+router.get(
+  "/:projectId",
+  authenticate,
+  blockClientRole,
+  validateProjectId,
+  projectController.getProjectById
+);
+
+/*
  * Project Approval & Client Access Routes
  */
 router.get(
@@ -213,29 +227,26 @@ router.get(
 /*
  * Project Management Routes
  *
- * Accessible only to authenticated
- * SUPER_ADMIN and ADMIN users.
+ * Accessible only to authenticated SUPER_ADMIN and ADMIN users.
+ * Attached per-route (not via router.use) so sibling /api/projects sub-routers
+ * such as projectMemberRoutes are not intercepted before matching.
  */
 
-router.use(authenticate);
-router.use(blockClientRole);
-router.use(
-  authorize("SUPER_ADMIN", "ADMIN")
-);
+const adminProjectMiddleware = [
+  authenticate,
+  blockClientRole,
+  authorize("SUPER_ADMIN", "ADMIN"),
+];
 
 router.get(
   "/",
+  ...adminProjectMiddleware,
   projectController.getProjects
-);
-
-router.get(
-  "/:projectId",
-  validateProjectId,
-  projectController.getProjectById
 );
 
 router.post(
   "/",
+  ...adminProjectMiddleware,
   validateRequestBody(
     createProjectSchema
   ),
@@ -244,6 +255,7 @@ router.post(
 
 router.patch(
   "/:projectId",
+  ...adminProjectMiddleware,
   validateProjectId,
   validateRequestBody(
     updateProjectSchema
@@ -253,6 +265,7 @@ router.patch(
 
 router.patch(
   "/:projectId/status",
+  ...adminProjectMiddleware,
   validateProjectId,
   validateRequestBody(
     updateProjectStatusSchema
@@ -262,6 +275,7 @@ router.patch(
 
 router.delete(
   "/:projectId",
+  ...adminProjectMiddleware,
   validateProjectId,
   projectController.deleteProject
 );

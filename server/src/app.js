@@ -1,8 +1,20 @@
 const express = require("express");
+const fs = require("fs");
+const path = require("path");
 const cors = require("cors");
 const helmet = require("helmet");
 const cookieParser = require("cookie-parser");
 const morgan = require("morgan");
+const { Op } = require("sequelize");
+
+const { sequelize } = require("./config/database");
+const {
+  Organization,
+  Project,
+  Task,
+  ProjectWorkstream,
+  ProjectDocument,
+} = require("./models");
 
 const authRoutes = require("./routes/authRoutes");
 const userRoutes = require("./routes/userRoutes");
@@ -35,11 +47,38 @@ const {
 
 const app = express();
 
-app.use(helmet());
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
+        fontSrc: ["'self'", "https://fonts.gstatic.com", "data:"],
+        imgSrc: ["'self'", "data:", "blob:"],
+        connectSrc: ["'self'", "http://localhost:5000", "http://127.0.0.1:5000"],
+      },
+    },
+  })
+);
+
+const allowedOrigins = (process.env.CLIENT_URL || "")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
 
 app.use(
   cors({
-    origin: process.env.CLIENT_URL,
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      // Allow same-host localhost/127.0.0.1 when served locally
+      if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
     credentials: true,
   })
 );
@@ -59,11 +98,100 @@ if (process.env.NODE_ENV !== "test") {
   app.use(morgan("dev"));
 }
 
-app.get("/api/health", (req, res) => {
-  return res.status(200).json({
-    success: true,
-    message: "SB Pvt. Ltd. API is running",
-  });
+app.get("/api/health", async (req, res) => {
+  try {
+    await sequelize.authenticate();
+    return res.status(200).json({
+      success: true,
+      message: "SB Pvt. Ltd. API is running",
+      status: "ok",
+      database: "connected",
+      timestamp: new Date().toISOString(),
+    });
+  } catch (error) {
+    return res.status(503).json({
+      success: false,
+      message: "Database connection unavailable",
+      status: "degraded",
+      database: "disconnected",
+      timestamp: new Date().toISOString(),
+    });
+  }
+});
+
+/*
+ * Public non-PII aggregate metrics for the landing interface preview.
+ * Exposes only aggregate counts — never tenant names, user profiles, or task titles.
+ */
+app.get("/api/public/overview", async (req, res, next) => {
+  try {
+    const now = new Date();
+    const activeStatuses = ["TODO", "IN_PROGRESS", "BLOCKED"];
+
+    const [
+      totalOrganizations,
+      totalProjects,
+      activeProjects,
+      publishedProjects,
+      totalTasks,
+      todoTasks,
+      inProgressTasks,
+      blockedTasks,
+      completedTasks,
+      overdueTasks,
+      totalWorkstreams,
+      totalDeliverables,
+    ] = await Promise.all([
+      Organization.count({ where: { status: "ACTIVE" } }),
+      Project.count(),
+      Project.count({ where: { status: "ACTIVE" } }),
+      Project.count({ where: { publicationStatus: "PUBLISHED" } }),
+      Task.count(),
+      Task.count({ where: { status: "TODO" } }),
+      Task.count({ where: { status: "IN_PROGRESS" } }),
+      Task.count({ where: { status: "BLOCKED" } }),
+      Task.count({ where: { status: "COMPLETED" } }),
+      Task.count({
+        where: {
+          status: { [Op.in]: activeStatuses },
+          dueDate: { [Op.lt]: now, [Op.ne]: null },
+        },
+      }),
+      ProjectWorkstream.count(),
+      ProjectDocument.count({ where: { isClientVisible: true } }),
+    ]);
+
+    const completionRate =
+      totalTasks > 0 ? Number(((completedTasks / totalTasks) * 100).toFixed(1)) : 0;
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        overview: {
+          organizations: totalOrganizations,
+          projects: {
+            total: totalProjects,
+            active: activeProjects,
+            published: publishedProjects,
+          },
+          tasks: {
+            total: totalTasks,
+            todo: todoTasks,
+            inProgress: inProgressTasks,
+            blocked: blockedTasks,
+            completed: completedTasks,
+            overdue: overdueTasks,
+            completionRate,
+          },
+          workstreams: totalWorkstreams,
+          deliverables: totalDeliverables,
+          updatedAt: now.toISOString(),
+        },
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.use("/api/auth", authRoutes);
@@ -135,8 +263,35 @@ app.use(
 
 
 /*
- * Catch-all 404 handler for unmatched routes.
- * Must be registered after all valid routes but before errorHandler.
+ * Serve built frontend SPA assets (client/dist) when available so the project
+ * can be served as a unified dynamic full-stack application.
+ */
+const clientDistDir = path.resolve(__dirname, "../../client/dist");
+const clientIndexFile = path.join(clientDistDir, "index.html");
+
+if (fs.existsSync(clientIndexFile)) {
+  app.use(
+    express.static(clientDistDir, {
+      index: false,
+      maxAge: process.env.NODE_ENV === "production" ? "1d" : 0,
+    })
+  );
+
+  app.use((req, res, next) => {
+    if (
+      req.method === "GET" &&
+      !req.path.startsWith("/api") &&
+      req.accepts("html")
+    ) {
+      return res.sendFile(clientIndexFile);
+    }
+    return next();
+  });
+}
+
+/*
+ * Catch-all 404 handler for unmatched API/unknown routes.
+ * Must be registered after all valid routes and SPA fallback, before errorHandler.
  */
 app.use((req, res) => {
   return res.status(404).json({

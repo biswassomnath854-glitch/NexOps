@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card'
 import {
   Table,
@@ -22,6 +22,7 @@ export function RecentTasksWidget({
   isLoading = false,
   error = null,
 }) {
+  const navigate = useNavigate()
   const priorityBadges = {
     LOW: <Badge variant="neutral" dot size="sm">Low</Badge>,
     MEDIUM: <Badge variant="info" dot size="sm">Medium</Badge>,
@@ -120,21 +121,24 @@ export function RecentTasksWidget({
               />
             ) : (
               tasks.slice(0, 5).map((task) => {
-                const assigneeName = task.assigneeUser
-                  ? `${task.assigneeUser.firstName || ''} ${task.assigneeUser.lastName || ''}`.trim()
+                const assignee = task.assignee || task.assigneeUser
+                const assigneeName = assignee
+                  ? `${assignee.firstName || ''} ${assignee.lastName || ''}`.trim()
                   : task.assignedTo
-                  ? 'Assigned Member'
-                  : 'Unassigned'
+                    ? 'Assigned Member'
+                    : 'Unassigned'
 
                 const isOverdue =
                   task.dueDate &&
                   new Date(task.dueDate) < new Date() &&
-                  task.status !== 'COMPLETED'
+                  task.status !== 'COMPLETED' &&
+                  task.status !== 'CANCELLED'
 
                 return (
                   <TableRow
                     key={task.id}
-                    isClickable
+                    isClickable={Boolean(task.id)}
+                    onClick={() => task.id && navigate(ROUTES.TASK_DETAILS(task.id))}
                     className="hover:bg-slate-50/70 transition-colors"
                   >
                     <TableCell className="py-2.5 px-3.5 sm:px-4 font-medium text-slate-900 max-w-[200px] sm:max-w-xs truncate text-xs">

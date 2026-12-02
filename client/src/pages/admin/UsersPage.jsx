@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { usersApi } from '@/api/endpoints/users'
 import { organizationsApi } from '@/api/endpoints/organizations'
 import { departmentsApi } from '@/api/endpoints/departments'
@@ -24,23 +25,36 @@ import {
   X,
   Building2,
   Mail,
+  UserCheck,
 } from 'lucide-react'
 import { ClientInvitationManager } from '@/components/client/ClientInvitationManager'
+import { JoinRequestsPanel } from '@/components/admin/JoinRequestsPanel'
 
 export function UsersPage() {
-  const { user: currentUser } = useAuth()
+  const { user: currentUser, updateUser } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
 
   // State
   const [users, setUsers] = useState([])
   const [organizations, setOrganizations] = useState([])
   const [departments, setDepartments] = useState([])
+  const [pendingRequestsCount, setPendingRequestsCount] = useState(0)
   const [isLoading, setIsLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [error, setError] = useState(null)
   const [feedback, setFeedback] = useState(null)
 
-  // Active Tab
-  const [activeTab, setActiveTab] = useState('directory') // 'directory' | 'invitations'
+  // Active Tab ('directory' | 'requests' | 'invitations')
+  const tabParam = searchParams.get('tab')
+  const activeTab =
+    tabParam === 'requests' || tabParam === 'invitations' ? tabParam : 'directory'
+  const setActiveTab = (nextTab) => {
+    if (nextTab === 'directory') {
+      setSearchParams({})
+    } else {
+      setSearchParams({ tab: nextTab })
+    }
+  }
 
   // Filters & Search
   const [searchQuery, setSearchQuery] = useState('')
@@ -64,28 +78,31 @@ export function UsersPage() {
   const isAuthorized =
     currentUser?.role && [ROLES.SUPER_ADMIN, ROLES.ADMIN].includes(currentUser.role)
 
-  const showFeedback = (message, type = 'success') => {
+  const showFeedback = useCallback((message, type = 'success') => {
     setFeedback({ message, type })
     setTimeout(() => setFeedback(null), 4500)
-  }
+  }, [])
 
   const loadData = useCallback(async () => {
     if (!isAuthorized) return
 
     try {
-      const [usersRes, orgsRes, deptsRes] = await Promise.all([
+      const [usersRes, orgsRes, deptsRes, joinReqRes] = await Promise.all([
         usersApi.getUsers(),
         organizationsApi.getOrganizations().catch(() => ({ data: { organizations: [] } })),
         departmentsApi.getDepartments().catch(() => ({ data: { departments: [] } })),
+        usersApi.getJoinRequests({ status: 'PENDING' }).catch(() => ({ data: { pendingCount: 0 } })),
       ])
 
       const userList = usersRes?.data?.users || usersRes?.users || []
       const orgList = orgsRes?.data?.organizations || orgsRes?.organizations || []
       const deptList = deptsRes?.data?.departments || deptsRes?.departments || []
+      const pendingCount = joinReqRes?.data?.pendingCount ?? 0
 
       setUsers(userList)
       setOrganizations(orgList)
       setDepartments(deptList)
+      setPendingRequestsCount(pendingCount)
       setError(null)
     } catch (err) {
       console.error('Failed to load user directory:', err)
@@ -184,7 +201,11 @@ export function UsersPage() {
     setIsActionLoading(true)
     try {
       if (formInitialData?.id) {
-        await usersApi.updateUser(formInitialData.id, formData)
+        const res = await usersApi.updateUser(formInitialData.id, formData)
+        const updatedUser = res?.data?.user || res?.user
+        if (updatedUser && formInitialData.id === currentUser?.id) {
+          updateUser(updatedUser)
+        }
         showFeedback(`User ${formData.firstName} updated successfully.`)
       } else {
         await usersApi.createUser(formData)
@@ -323,7 +344,7 @@ export function UsersPage() {
       </div>
 
       {/* Tab Navigation */}
-      <div className="flex border-b border-slate-200 gap-1">
+      <div className="flex flex-wrap border-b border-slate-200 gap-1">
         <button
           type="button"
           onClick={() => setActiveTab('directory')}
@@ -335,6 +356,23 @@ export function UsersPage() {
         >
           <Users className="w-3.5 h-3.5" />
           Team Directory
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('requests')}
+          className={`pb-3 px-4 text-xs font-semibold border-b-2 flex items-center gap-1.5 transition-colors ${
+            activeTab === 'requests'
+              ? 'border-indigo-600 text-indigo-600'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <UserCheck className="w-3.5 h-3.5" />
+          Join Requests
+          {pendingRequestsCount > 0 && (
+            <span className="ml-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-600 text-white">
+              {pendingRequestsCount}
+            </span>
+          )}
         </button>
         <button
           type="button"
@@ -352,6 +390,12 @@ export function UsersPage() {
 
       {activeTab === 'invitations' ? (
         <ClientInvitationManager />
+      ) : activeTab === 'requests' ? (
+        <JoinRequestsPanel
+          onApproved={loadData}
+          onPendingCountChange={setPendingRequestsCount}
+          showFeedback={showFeedback}
+        />
       ) : (
         <>
           {/* 2. Operational Statistics Bar */}

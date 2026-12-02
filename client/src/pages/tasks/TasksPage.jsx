@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { tasksApi } from '@/api/endpoints/tasks'
 import { projectsApi } from '@/api/endpoints/projects'
 import { workstreamsApi } from '@/api/endpoints/workstreams'
@@ -45,9 +45,21 @@ const DEFAULT_FILTERS = {
   dueDateTo: undefined,
 }
 
+function buildFiltersFromSearchParams(searchParams) {
+  return {
+    ...DEFAULT_FILTERS,
+    deadline: searchParams.get('deadline') || undefined,
+    status: searchParams.get('status') || undefined,
+    priority: searchParams.get('priority') || undefined,
+    assignedTo: searchParams.get('assignedTo') || undefined,
+  }
+}
+
 export function TasksPage() {
   const { user: currentUser } = useAuth()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const searchKey = searchParams.toString()
 
   const isManagement =
     currentUser?.role && MANAGEMENT_ROLES.includes(currentUser.role)
@@ -71,7 +83,12 @@ export function TasksPage() {
   const [workstreams, setWorkstreams] = useState([])
 
   // UI state
-  const [filters, setFilters] = useState(DEFAULT_FILTERS)
+  const [prevSearchKey, setPrevSearchKey] = useState(searchKey)
+  const [filters, setFilters] = useState(() => buildFiltersFromSearchParams(searchParams))
+  if (searchKey !== prevSearchKey) {
+    setPrevSearchKey(searchKey)
+    setFilters(buildFiltersFromSearchParams(searchParams))
+  }
   const [isLoading, setIsLoading] = useState(false)
   const [isProjectsLoading, setIsProjectsLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -141,12 +158,9 @@ export function TasksPage() {
   // Track active request ID to ignore stale responses from superseded requests
   const taskRequestIdRef = useRef(0)
 
-  // Load project members only for admin users.
-  //
-  // The project-members endpoint is intentionally restricted to
-  // SUPER_ADMIN/ADMIN on the backend, so non-admin users must not call it.
+  // Load project members for the selected project
   useEffect(() => {
-    if (!selectedProjectId || !isAdmin) {
+    if (!selectedProjectId) {
       setMembers([])
       return
     }
@@ -168,7 +182,7 @@ export function TasksPage() {
     return () => {
       isCurrent = false
     }
-  }, [selectedProjectId, isAdmin])
+  }, [selectedProjectId])
 
   // Load project workstreams
   useEffect(() => {
@@ -252,6 +266,9 @@ export function TasksPage() {
 
   const handleFiltersChange = (newFilters) => {
     setFilters(newFilters)
+    if (searchKey) {
+      setSearchParams({}, { replace: true })
+    }
   }
 
   const handlePageChange = (page) => {
@@ -373,7 +390,7 @@ export function TasksPage() {
     label: `${project.name} (${project.code})`,
   }))
 
-  if (error && !isLoading && tasks.length === 0) {
+  if (error && projects.length === 0 && !isProjectsLoading) {
     return (
       <div className="space-y-4">
         <PageHeader
@@ -427,11 +444,10 @@ export function TasksPage() {
       {/* Feedback toast */}
       {feedback && (
         <div
-          className={`p-3.5 rounded-xl border text-xs flex items-center gap-2.5 animate-in slide-in-from-top-2 ${
-            feedback.type === 'error'
-              ? 'bg-rose-50 border-rose-200 text-rose-700'
-              : 'bg-emerald-50 border-emerald-200 text-emerald-800 font-medium'
-          }`}
+          className={`p-3.5 rounded-xl border text-xs flex items-center gap-2.5 animate-in slide-in-from-top-2 ${feedback.type === 'error'
+            ? 'bg-rose-50 border-rose-200 text-rose-700'
+            : 'bg-emerald-50 border-emerald-200 text-emerald-800 font-medium'
+            }`}
         >
           <CheckCircle2 className="w-4 h-4 shrink-0" />
           <span>{feedback.message}</span>
@@ -505,23 +521,32 @@ export function TasksPage() {
         </Card>
       )}
 
-      {/* Task table */}
+      {/* Task table or inline fetch error */}
       {selectedProjectId ? (
-        <TaskTable
-          tasks={tasks}
-          isLoading={isLoading}
-          totalItems={pagination.totalItems}
-          currentPage={pagination.page}
-          pageSize={pagination.limit}
-          onPageChange={handlePageChange}
-          onPageSizeChange={handlePageSizeChange}
-          onView={handleViewTask}
-          onEdit={(task) => setEditTarget(task)}
-          onChangeStatus={(task) => setStatusTarget(task)}
-          onDelete={(task) => setDeleteTarget(task)}
-          canEdit={canEditTask}
-          canDelete={canDeleteTask()}
-        />
+        error && !isLoading ? (
+          <ErrorState
+            title="Unable to Load Tasks"
+            message={error}
+            onRetry={handleRefresh}
+            retryLabel="Retry"
+          />
+        ) : (
+          <TaskTable
+            tasks={tasks}
+            isLoading={isLoading}
+            totalItems={pagination.totalItems}
+            currentPage={pagination.page}
+            pageSize={pagination.limit}
+            onPageChange={handlePageChange}
+            onPageSizeChange={handlePageSizeChange}
+            onView={handleViewTask}
+            onEdit={(task) => setEditTarget(task)}
+            onChangeStatus={(task) => setStatusTarget(task)}
+            onDelete={(task) => setDeleteTarget(task)}
+            canEdit={canEditTask}
+            canDelete={canDeleteTask()}
+          />
+        )
       ) : (
         !isProjectsLoading && (
           <Card className="border-slate-200/90 shadow-2xs">
@@ -564,13 +589,15 @@ export function TasksPage() {
       />
 
       {/* Status Change Modal */}
-      <TaskStatusChangeModal
-        isOpen={Boolean(statusTarget)}
-        onClose={() => setStatusTarget(null)}
-        task={statusTarget}
-        onSubmit={handleStatusChange}
-        isLoading={isActionLoading}
-      />
+      {Boolean(statusTarget) && (
+        <TaskStatusChangeModal
+          isOpen={Boolean(statusTarget)}
+          onClose={() => setStatusTarget(null)}
+          task={statusTarget}
+          onSubmit={handleStatusChange}
+          isLoading={isActionLoading}
+        />
+      )}
 
       {/* Delete Confirmation */}
       {deleteTarget && (

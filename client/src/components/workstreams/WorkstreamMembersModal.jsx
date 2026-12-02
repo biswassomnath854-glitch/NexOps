@@ -94,7 +94,7 @@ export function WorkstreamMembersModal({
       isOpen={isOpen}
       onClose={onClose}
       title={`Squad Members — ${workstream?.name || 'Workstream'}`}
-      maxWidth="md"
+      size="md"
     >
       <div className="space-y-4">
         {error && (

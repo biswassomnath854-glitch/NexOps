@@ -36,8 +36,7 @@ const findProjectForInternalUse = async (projectId, user) => {
   if (
     user &&
     user.role !== "SUPER_ADMIN" &&
-    user.organizationId &&
-    project.organizationId !== user.organizationId
+    (!user.organizationId || project.organizationId !== user.organizationId)
   ) {
     throw createServiceError(
       "You do not have access to projects outside your organization.",
@@ -54,6 +53,7 @@ const getApprovalStatus = async (projectId, user) => {
 
   return {
     projectId: project.id,
+    organizationId: project.organizationId,
     projectName: project.name,
     operationalStatus: project.status,
     approvalStatus: project.approvalStatus,
@@ -68,7 +68,7 @@ const getApprovalStatus = async (projectId, user) => {
   };
 };
 
-const submitForApproval = async (projectId, { notes }, user) => {
+const submitForApproval = async (projectId, { notes } = {}, user) => {
   const allowedRoles = ["SUPER_ADMIN", "ADMIN", "MANAGER"];
   if (!user || !allowedRoles.includes(user.role)) {
     throw createServiceError(
@@ -91,6 +91,7 @@ const submitForApproval = async (projectId, { notes }, user) => {
     );
   }
 
+  const previousApprovalStatus = project.approvalStatus;
   project.approvalStatus = "READY_FOR_APPROVAL";
   if (notes && notes.trim()) {
     project.approvalNotes = notes.trim();
@@ -104,7 +105,7 @@ const submitForApproval = async (projectId, { notes }, user) => {
     action: "PROJECT_SUBMITTED_FOR_APPROVAL",
     description: `Submitted project "${project.name}" for client approval.`,
     metadata: {
-      previousStatus: "DRAFT",
+      previousStatus: previousApprovalStatus,
       newStatus: "READY_FOR_APPROVAL",
       notes: notes || null,
     },
@@ -113,7 +114,7 @@ const submitForApproval = async (projectId, { notes }, user) => {
   return getApprovalStatus(projectId, user);
 };
 
-const approveProject = async (projectId, { approvalNotes }, user) => {
+const approveProject = async (projectId, { approvalNotes } = {}, user) => {
   const allowedRoles = ["SUPER_ADMIN", "ADMIN"];
   if (!user || !allowedRoles.includes(user.role)) {
     throw createServiceError(
@@ -208,6 +209,14 @@ const publishProject = async (projectId, user) => {
   }
 
   const project = await findProjectForInternalUse(projectId, user);
+
+  if (project.status === "CANCELLED") {
+    throw createServiceError(
+      "Cannot publish a cancelled project to the client portal.",
+      400,
+      "CANNOT_PUBLISH_CANCELLED_PROJECT"
+    );
+  }
 
   if (project.approvalStatus !== "APPROVED") {
     throw createServiceError(

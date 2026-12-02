@@ -5,6 +5,7 @@ import { Navbar } from './Navbar'
 import { MobileNav } from './MobileNav'
 import { GlobalSearchModal } from '@/components/common/GlobalSearchModal'
 import { RouteLoadingFallback } from '@/components/common/RouteLoadingFallback'
+import { JoinRequestAlertBanner } from '@/components/common/JoinRequestAlertBanner'
 
 export function AppLayout() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
@@ -62,6 +63,9 @@ export function AppLayout() {
           onOpenMobileSidebar={handleOpenMobileSidebar}
           onOpenSearch={handleOpenSearch}
         />
+
+        {/* Live Admin Alert for Pending Registration Requests */}
+        <JoinRequestAlertBanner />
 
         {/* Page Content Container */}
         <main id="main-content" className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">

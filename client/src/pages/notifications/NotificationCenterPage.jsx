@@ -144,10 +144,6 @@ export function NotificationCenterPage() {
       <PageHeader
         title="Notifications"
         description="Stay informed about changes, assignments, deadlines, and activity across your workspace."
-        breadcrumbs={[
-          { label: 'Home', href: ROUTES.DASHBOARD },
-          { label: 'Notifications' },
-        ]}
         actions={
           <div className="flex flex-wrap items-center gap-2.5">
             {unreadCount > 0 ? (

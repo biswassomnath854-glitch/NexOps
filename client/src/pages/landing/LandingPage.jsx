@@ -1,6 +1,9 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { SBLogo } from '@/components/common/SBLogo'
+import apiClient from '@/api/client'
+import { analyticsApi } from '@/api/endpoints/analytics'
+import { formatDateTime } from '@/utils/formatters'
 import {
   ArrowRight,
   ShieldCheck,
@@ -27,6 +30,110 @@ export function LandingPage() {
   const { user, isAuthenticated, logout } = useAuth()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [previewTab, setPreviewTab] = useState('overview')
+  const [publicOverview, setPublicOverview] = useState(null)
+  const [liveDashboard, setLiveDashboard] = useState(null)
+  const [liveWorkload, setLiveWorkload] = useState([])
+  const [telemetryError, setTelemetryError] = useState(false)
+
+  useEffect(() => {
+    let isMounted = true
+
+    apiClient
+      .get('/public/overview', { timeout: 5000 })
+      .then((res) => {
+        if (!isMounted) return
+        setPublicOverview(res?.data?.overview || null)
+        setTelemetryError(false)
+      })
+      .catch(() => {
+        if (isMounted) setTelemetryError(true)
+      })
+
+    return () => {
+      isMounted = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!isAuthenticated || user?.role === 'CLIENT') {
+      setLiveDashboard(null)
+      setLiveWorkload([])
+      return
+    }
+
+    let isMounted = true
+    const isManagement = [
+      'SUPER_ADMIN',
+      'ADMIN',
+      'MANAGER',
+      'TEAM_LEAD',
+    ].includes(user?.role)
+
+    Promise.allSettled([
+      analyticsApi.getDashboard(),
+      isManagement ? analyticsApi.getWorkload({ limit: 4 }) : Promise.resolve(null),
+    ]).then(([dashResult, workloadResult]) => {
+      if (!isMounted) return
+      if (dashResult.status === 'fulfilled') {
+        const d =
+          dashResult.value?.data?.dashboard ||
+          dashResult.value?.dashboard ||
+          dashResult.value?.data ||
+          dashResult.value
+        setLiveDashboard(d || null)
+      }
+      if (workloadResult.status === 'fulfilled') {
+        const w =
+          workloadResult.value?.data?.workload?.users ||
+          workloadResult.value?.workload?.users ||
+          []
+        setLiveWorkload(Array.isArray(w) ? w : [])
+      }
+    })
+
+    return () => {
+      isMounted = false
+    }
+  }, [isAuthenticated, user?.role])
+
+  const liveProjectsActive =
+    liveDashboard?.overview?.projects?.active ?? publicOverview?.projects?.active ?? 0
+  const liveProjectsTotal =
+    liveDashboard?.overview?.projects?.total ?? publicOverview?.projects?.total ?? 0
+  const liveTasksTotal =
+    liveDashboard?.overview?.tasks?.total ?? publicOverview?.tasks?.total ?? 0
+  const liveTasksCompleted =
+    liveDashboard?.overview?.tasks?.completed ?? publicOverview?.tasks?.completed ?? 0
+  const liveCompletionRate =
+    liveDashboard?.overview?.tasks?.completionPercentage ??
+    publicOverview?.tasks?.completionRate ??
+    0
+  const liveTasksInProgress =
+    liveDashboard?.taskStatistics?.byStatus?.IN_PROGRESS ??
+    publicOverview?.tasks?.inProgress ??
+    0
+  const liveTasksBlocked =
+    liveDashboard?.taskStatistics?.byStatus?.BLOCKED ??
+    publicOverview?.tasks?.blocked ??
+    0
+  const liveTasksTodo =
+    liveDashboard?.taskStatistics?.byStatus?.TODO ??
+    publicOverview?.tasks?.todo ??
+    0
+  const liveOverdue =
+    liveDashboard?.taskStatistics?.deadlines?.overdue ??
+    publicOverview?.tasks?.overdue ??
+    0
+  const liveWorkstreams = publicOverview?.workstreams ?? 0
+  const liveOrganizations = publicOverview?.organizations ?? 0
+
+  const pctOf = (count) =>
+    liveTasksTotal > 0 ? Math.round((count / liveTasksTotal) * 100) : 0
+
+  const hostLabel =
+    typeof window !== 'undefined' && window.location?.host
+      ? window.location.host
+      : 'localhost:5000'
 
   const handleLogout = async () => {
     try {
@@ -42,14 +149,14 @@ export function LandingPage() {
           1. TOP NAVIGATION
           ───────────────────────────────────────────────────────────── */}
       <header className="sticky top-0 z-50 bg-white/90 backdrop-blur-md border-b border-slate-200/80 transition-all">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           {/* Brand Logo */}
-          <Link to={ROUTES.HOME} className="flex items-center gap-2.5 group">
+          <Link to={ROUTES.HOME} className="flex items-center gap-2.5 group shrink-0">
             <SBLogo size="md" />
           </Link>
 
           {/* Desktop Navigation Links */}
-          <nav className="hidden md:flex items-center gap-8 text-xs font-semibold text-slate-600">
+          <nav className="hidden lg:flex items-center gap-6 xl:gap-8 text-xs font-semibold text-slate-600 whitespace-nowrap">
             <a href="#preview" className="hover:text-slate-900 transition-colors">
               Product Overview
             </a>
@@ -65,17 +172,17 @@ export function LandingPage() {
           </nav>
 
           {/* Right Header Actions */}
-          <div className="hidden sm:flex items-center gap-3">
+          <div className="hidden sm:flex items-center gap-3 shrink-0">
             {isAuthenticated ? (
-              <div className="flex items-center gap-3">
-                <span className="text-xs text-slate-500 font-medium">
+              <div className="flex items-center gap-2.5">
+                <span className="hidden xl:inline text-xs text-slate-500 font-medium whitespace-nowrap">
                   Signed in as{' '}
                   <strong className="text-slate-800 font-semibold">
                     {user?.firstName || 'Colleague'}
                   </strong>
                 </span>
                 <Link to={ROUTES.DASHBOARD}>
-                  <Button variant="primary" size="sm" rightIcon={ArrowRight}>
+                  <Button variant="primary" size="sm" rightIcon={ArrowRight} className="whitespace-nowrap">
                     Open Workspace
                   </Button>
                 </Link>
@@ -83,7 +190,7 @@ export function LandingPage() {
                   variant="ghost"
                   size="sm"
                   onClick={handleLogout}
-                  className="text-xs text-slate-500 hover:text-slate-900"
+                  className="text-xs text-slate-500 hover:text-slate-900 whitespace-nowrap"
                 >
                   Sign Out
                 </Button>
@@ -92,12 +199,12 @@ export function LandingPage() {
               <div className="flex items-center gap-3">
                 <Link
                   to={ROUTES.LOGIN}
-                  className="text-xs font-semibold text-slate-700 hover:text-[#635BFF] transition-colors px-3 py-1.5 rounded-lg hover:bg-slate-100/60"
+                  className="text-xs font-semibold text-slate-700 hover:text-[#635BFF] transition-colors px-3 py-1.5 rounded-lg hover:bg-slate-100/60 whitespace-nowrap"
                 >
                   Sign In
                 </Link>
                 <Link to={ROUTES.REGISTER}>
-                  <Button variant="primary" size="sm" rightIcon={ArrowRight}>
+                  <Button variant="primary" size="sm" rightIcon={ArrowRight} className="whitespace-nowrap">
                     Get Started Free
                   </Button>
                 </Link>
@@ -105,8 +212,8 @@ export function LandingPage() {
             )}
           </div>
 
-          {/* Mobile hamburger button */}
-          <div className="flex md:hidden">
+          {/* Mobile & Tablet hamburger button */}
+          <div className="flex lg:hidden">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
@@ -118,9 +225,9 @@ export function LandingPage() {
           </div>
         </div>
 
-        {/* Mobile menu dropdown */}
+        {/* Mobile & Tablet menu dropdown */}
         {mobileMenuOpen && (
-          <div className="md:hidden border-b border-slate-200 bg-white px-4 pt-3 pb-6 space-y-3 animate-in slide-in-from-top-2">
+          <div className="lg:hidden border-b border-slate-200 bg-white px-4 pt-3 pb-6 space-y-3 animate-in slide-in-from-top-2">
             <nav className="flex flex-col space-y-2 text-sm font-semibold text-slate-700">
               <a
                 href="#preview"
@@ -265,7 +372,7 @@ export function LandingPage() {
               </h2>
             </div>
             <p className="text-xs text-slate-500 font-mono">
-              sbpvtltd.corp / command-center
+              {user?.organization?.slug || 'sb-pvt-ltd'} / command-center
             </p>
           </div>
 
@@ -281,8 +388,11 @@ export function LandingPage() {
                   <span className="w-3 h-3 rounded-full bg-emerald-500/80 inline-block" />
                 </div>
                 <div className="hidden sm:flex items-center gap-2 px-2.5 py-1 rounded-md bg-slate-800/80 text-[11px] font-mono text-slate-400 border border-slate-700/60">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
-                  <span>https://app.sbpvtltd.com/workspace/sprint-24</span>
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full inline-block ${telemetryError ? 'bg-rose-400' : 'bg-emerald-400'
+                      }`}
+                  />
+                  <span>{hostLabel}/dashboard</span>
                 </div>
               </div>
 
@@ -298,11 +408,10 @@ export function LandingPage() {
                     key={tab.id}
                     type="button"
                     onClick={() => setPreviewTab(tab.id)}
-                    className={`px-3 py-1 rounded-md text-xs transition-colors cursor-pointer ${
-                      previewTab === tab.id
-                        ? 'bg-[#635BFF] text-white font-semibold shadow-2xs'
-                        : 'text-slate-400 hover:text-slate-200 font-medium'
-                    }`}
+                    className={`px-3 py-1 rounded-md text-xs transition-colors cursor-pointer ${previewTab === tab.id
+                      ? 'bg-[#635BFF] text-white font-semibold shadow-2xs'
+                      : 'text-slate-400 hover:text-slate-200 font-medium'
+                      }`}
                   >
                     {tab.label}
                   </button>
@@ -310,7 +419,7 @@ export function LandingPage() {
               </div>
             </div>
 
-            {/* Simulated Workspace Viewport */}
+            {/* Live Workspace Telemetry Viewport */}
             <div className="p-5 sm:p-7">
               {/* TAB 1: OVERVIEW */}
               {previewTab === 'overview' && (
@@ -322,38 +431,53 @@ export function LandingPage() {
                         Active Projects
                       </p>
                       <div className="flex items-baseline justify-between mt-1">
-                        <span className="text-2xl font-extrabold text-slate-900">12</span>
+                        <span className="text-2xl font-extrabold text-slate-900">
+                          {liveProjectsActive}
+                        </span>
                         <span className="text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-100">
-                          100% On Track
+                          {liveProjectsTotal} Total
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-400 mt-2">6 enterprise squads</p>
+                      <p className="text-[11px] text-slate-400 mt-2">
+                        {liveOrganizations} active organization{liveOrganizations === 1 ? '' : 's'}
+                      </p>
                     </div>
 
                     <div className="p-4 rounded-xl bg-white border border-slate-200/90 shadow-2xs">
                       <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                        Sprint Completion
+                        Task Completion
                       </p>
                       <div className="flex items-baseline justify-between mt-1">
-                        <span className="text-2xl font-extrabold text-slate-900">87.4%</span>
-                        <span className="text-[11px] font-mono text-slate-500">128/146</span>
+                        <span className="text-2xl font-extrabold text-slate-900">
+                          {liveCompletionRate}%
+                        </span>
+                        <span className="text-[11px] font-mono text-slate-500">
+                          {liveTasksCompleted}/{liveTasksTotal}
+                        </span>
                       </div>
                       <div className="w-full h-1.5 rounded-full bg-slate-100 mt-2 overflow-hidden">
-                        <div className="h-full bg-emerald-600 rounded-full w-[87%]" />
+                        <div
+                          className="h-full bg-emerald-600 rounded-full transition-all duration-500"
+                          style={{ width: `${Math.min(100, Math.max(0, Number(liveCompletionRate) || 0))}%` }}
+                        />
                       </div>
                     </div>
 
                     <div className="p-4 rounded-xl bg-white border border-slate-200/90 shadow-2xs">
                       <p className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                        In Flight Deliverables
+                        In-Flight Tasks
                       </p>
                       <div className="flex items-baseline justify-between mt-1">
-                        <span className="text-2xl font-extrabold text-[#635BFF]">48</span>
+                        <span className="text-2xl font-extrabold text-[#635BFF]">
+                          {liveTasksInProgress}
+                        </span>
                         <span className="text-[11px] font-semibold text-[#5148E5] bg-[#635BFF]/10 px-2 py-0.5 rounded-md border border-[#635BFF]/20">
-                          Active Sprint
+                          Active Work
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-400 mt-2">Zero unassigned items</p>
+                      <p className="text-[11px] text-slate-400 mt-2">
+                        {liveWorkstreams} active workstream{liveWorkstreams === 1 ? '' : 's'}
+                      </p>
                     </div>
 
                     <div className="p-4 rounded-xl bg-white border border-slate-200/90 shadow-2xs">
@@ -361,16 +485,28 @@ export function LandingPage() {
                         SLA Escalations
                       </p>
                       <div className="flex items-baseline justify-between mt-1">
-                        <span className="text-2xl font-extrabold text-rose-600">2</span>
-                        <span className="text-[11px] font-semibold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-200">
-                          Lead Escalated
+                        <span
+                          className={`text-2xl font-extrabold ${liveOverdue > 0 ? 'text-rose-600' : 'text-emerald-600'
+                            }`}
+                        >
+                          {liveOverdue}
+                        </span>
+                        <span
+                          className={`text-[11px] font-semibold px-2 py-0.5 rounded-md border ${liveOverdue > 0
+                            ? 'text-rose-600 bg-rose-50 border-rose-200'
+                            : 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                            }`}
+                        >
+                          {liveOverdue > 0 ? 'Needs Attention' : 'Within SLA'}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-400 mt-2">Resolution in progress</p>
+                      <p className="text-[11px] text-slate-400 mt-2">
+                        {liveTasksBlocked} blocked task{liveTasksBlocked === 1 ? '' : 's'}
+                      </p>
                     </div>
                   </div>
 
-                  {/* Pipeline Health + Actionable Sprint Tasks */}
+                  {/* Pipeline Health + Live Operations Summary */}
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                     {/* Status Pipeline Health */}
                     <div className="lg:col-span-5 p-5 rounded-xl bg-white border border-slate-200/90 shadow-2xs flex flex-col justify-between">
@@ -380,136 +516,133 @@ export function LandingPage() {
                             <Layers className="w-4 h-4 text-[#635BFF]" />
                             Pipeline Distribution
                           </span>
-                          <span className="text-slate-400 font-mono text-[11px]">Sprint 24</span>
+                          <span className="text-slate-400 font-mono text-[11px]">
+                            {liveDashboard ? 'Workspace Scope' : 'Live Platform'}
+                          </span>
                         </div>
                         <div className="space-y-2.5">
-                          <div>
-                            <div className="flex justify-between text-xs mb-1 font-medium">
-                              <span className="text-slate-600">In Progress</span>
-                              <span className="font-mono text-slate-800 font-semibold">48 items (33%)</span>
-                            </div>
-                            <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                              <div className="h-full bg-[#635BFF] rounded-full w-[33%]" />
-                            </div>
-                          </div>
-                          <div>
-                            <div className="flex justify-between text-xs mb-1 font-medium">
-                              <span className="text-slate-600">In Review</span>
-                              <span className="font-mono text-slate-800 font-semibold">18 items (12%)</span>
-                            </div>
-                            <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                              <div className="h-full bg-amber-500 rounded-full w-[12%]" />
-                            </div>
-                          </div>
-                          <div>
-                            <div className="flex justify-between text-xs mb-1 font-medium">
-                              <span className="text-slate-600">Completed</span>
-                              <span className="font-mono text-slate-800 font-semibold">62 items (43%)</span>
-                            </div>
-                            <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                              <div className="h-full bg-emerald-600 rounded-full w-[43%]" />
-                            </div>
-                          </div>
-                          <div>
-                            <div className="flex justify-between text-xs mb-1 font-medium">
-                              <span className="text-slate-600">Backlog</span>
-                              <span className="font-mono text-slate-800 font-semibold">18 items (12%)</span>
-                            </div>
-                            <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                              <div className="h-full bg-slate-400 rounded-full w-[12%]" />
-                            </div>
-                          </div>
+                          {[
+                            { label: 'In Progress', count: liveTasksInProgress, color: 'bg-[#635BFF]' },
+                            { label: 'Blocked', count: liveTasksBlocked, color: 'bg-rose-500' },
+                            { label: 'Completed', count: liveTasksCompleted, color: 'bg-emerald-600' },
+                            { label: 'To Do', count: liveTasksTodo, color: 'bg-slate-400' },
+                          ].map((seg) => {
+                            const pct = pctOf(seg.count)
+                            return (
+                              <div key={seg.label}>
+                                <div className="flex justify-between text-xs mb-1 font-medium">
+                                  <span className="text-slate-600">{seg.label}</span>
+                                  <span className="font-mono text-slate-800 font-semibold">
+                                    {seg.count} items ({pct}%)
+                                  </span>
+                                </div>
+                                <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                                  <div
+                                    className={`h-full ${seg.color} rounded-full transition-all duration-500`}
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            )
+                          })}
                         </div>
                       </div>
                       <div className="pt-3 mt-4 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-                        <span>Total 146 sprint units</span>
-                        <span className="text-emerald-600 font-semibold">Delivery pace: +14%</span>
+                        <span>Total {liveTasksTotal} tracked tasks</span>
+                        <span className="text-emerald-600 font-semibold">
+                          {publicOverview?.deliverables ?? 0} client deliverables
+                        </span>
                       </div>
                     </div>
 
-                    {/* Critical In-Flight Items */}
-                    <div className="lg:col-span-7 p-5 rounded-xl bg-white border border-slate-200/90 shadow-2xs">
-                      <div className="flex items-center justify-between text-xs font-bold text-slate-800 mb-3">
-                        <span className="flex items-center gap-1.5">
-                          <CheckSquare className="w-4 h-4 text-[#635BFF]" />
-                          Operational Attention Items
-                        </span>
-                        <span className="text-[11px] text-slate-400">Owner Assigned</span>
-                      </div>
-                      <div className="space-y-2">
-                        {[
-                          {
-                            code: 'SB-104',
-                            title: 'Implement OAuth sliding refresh rotation',
-                            owner: 'Sarah Lin',
-                            role: 'Security Lead',
-                            sla: 'Due in 3 hours',
-                            slaType: 'warning',
-                            status: 'IN_PROGRESS',
-                          },
-                          {
-                            code: 'SB-98',
-                            title: 'Organization audit trail partitioning',
-                            owner: 'David Vance',
-                            role: 'Backend Ops',
-                            sla: 'Due tomorrow',
-                            slaType: 'neutral',
-                            status: 'IN_REVIEW',
-                          },
-                          {
-                            code: 'SB-89',
-                            title: 'Database connection pool optimization',
-                            owner: 'Elena Rostova',
-                            role: 'Database Arch',
-                            sla: 'Resolved today',
-                            slaType: 'success',
-                            status: 'COMPLETED',
-                          },
-                        ].map((item) => (
-                          <div
-                            key={item.code}
-                            className="p-3 rounded-lg border border-slate-100 hover:border-slate-200 bg-slate-50/50 flex items-center justify-between gap-3 text-xs"
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700 shrink-0">
-                                {item.code}
-                              </span>
-                              <div className="truncate">
-                                <p className="font-semibold text-slate-900 truncate">
-                                  {item.title}
-                                </p>
-                                <p className="text-[11px] text-slate-500 mt-0.5">
-                                  {item.owner} • {item.role}
-                                </p>
+                    {/* Live Operational Feed / Security Summary */}
+                    <div className="lg:col-span-7 p-5 rounded-xl bg-white border border-slate-200/90 shadow-2xs flex flex-col justify-between">
+                      <div>
+                        <div className="flex items-center justify-between text-xs font-bold text-slate-800 mb-3">
+                          <span className="flex items-center gap-1.5">
+                            <CheckSquare className="w-4 h-4 text-[#635BFF]" />
+                            {liveDashboard?.recentActivities?.length
+                              ? 'Recent Workspace Activity'
+                              : 'Enterprise Delivery Capabilities'}
+                          </span>
+                          <span className="text-[11px] text-slate-400">
+                            {isAuthenticated ? 'Live Session' : 'Sign in for task details'}
+                          </span>
+                        </div>
+
+                        {liveDashboard?.recentActivities?.length > 0 ? (
+                          <div className="space-y-2">
+                            {liveDashboard.recentActivities.slice(0, 4).map((act) => (
+                              <div
+                                key={act.id}
+                                className="p-3 rounded-lg border border-slate-100 bg-slate-50/50 flex items-center justify-between gap-3 text-xs"
+                              >
+                                <div className="min-w-0">
+                                  <p className="font-semibold text-slate-900 truncate">
+                                    {act.action?.replace(/_/g, ' ')}
+                                  </p>
+                                  <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                                    {act.user
+                                      ? `${act.user.firstName || ''} ${act.user.lastName || ''}`.trim()
+                                      : 'System'}{' '}
+                                    {act.details ? `• ${act.details}` : ''}
+                                  </p>
+                                </div>
+                                <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                                  {formatDateTime(act.createdAt)}
+                                </span>
                               </div>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span
-                                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-                                  item.slaType === 'warning'
-                                    ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                                    : item.slaType === 'success'
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                    : 'bg-slate-100 text-slate-600'
-                                }`}
-                              >
-                                {item.sla}
-                              </span>
-                              <Badge
-                                variant={
-                                  item.status === 'COMPLETED'
-                                    ? 'success'
-                                    : item.status === 'IN_REVIEW'
-                                    ? 'warning'
-                                    : 'primary'
-                                }
-                                size="sm"
-                              >
-                                {item.status.replace('_', ' ')}
-                              </Badge>
-                            </div>
+                            ))}
                           </div>
-                        ))}
+                        ) : (
+                          <div className="space-y-2">
+                            {[
+                              {
+                                code: 'MULTI-TENANT',
+                                title: `${liveOrganizations} active organization tenant${liveOrganizations === 1 ? '' : 's'} isolated by ID`,
+                                status: 'ENFORCED',
+                                variant: 'primary',
+                              },
+                              {
+                                code: 'WORKSTREAMS',
+                                title: `${liveWorkstreams} functional workstream${liveWorkstreams === 1 ? '' : 's'} across ${liveProjectsTotal} projects`,
+                                status: 'DYNAMIC',
+                                variant: 'info',
+                              },
+                              {
+                                code: 'CLIENT-PORTAL',
+                                title: `${publicOverview?.projects?.published ?? 0} published client portal${(publicOverview?.projects?.published ?? 0) === 1 ? '' : 's'} & ${publicOverview?.deliverables ?? 0} verified deliverables`,
+                                status: 'ISOLATED',
+                                variant: 'success',
+                              },
+                            ].map((item) => (
+                              <div
+                                key={item.code}
+                                className="p-3 rounded-lg border border-slate-100 bg-slate-50/50 flex items-center justify-between gap-3 text-xs"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-700 shrink-0">
+                                    {item.code}
+                                  </span>
+                                  <p className="font-semibold text-slate-900 truncate">{item.title}</p>
+                                </div>
+                                <Badge variant={item.variant} size="sm">
+                                  {item.status}
+                                </Badge>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="pt-3 mt-4 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+                        <span>All metrics queried live from MySQL backend</span>
+                        <Link
+                          to={isAuthenticated ? ROUTES.DASHBOARD : ROUTES.LOGIN}
+                          className="text-[#635BFF] font-semibold hover:underline"
+                        >
+                          {isAuthenticated ? 'Open Full Dashboard →' : 'Sign In to Inspect →'}
+                        </Link>
                       </div>
                     </div>
                   </div>
@@ -522,53 +655,41 @@ export function LandingPage() {
                   <div className="p-3.5 bg-slate-50/80 border-b border-slate-200 flex items-center justify-between text-xs font-semibold text-slate-700">
                     <span className="flex items-center gap-2">
                       <CheckSquare className="w-4 h-4 text-[#635BFF]" />
-                      Sprint Tasks Execution Registry
+                      Live Task Pipeline Summary
                     </span>
                     <span className="text-[11px] font-mono text-slate-500">
-                      Filter: All Active ({'48'} in flight)
+                      {liveTasksTotal} total ({liveTasksInProgress} in progress)
                     </span>
                   </div>
                   <div className="divide-y divide-slate-100 text-xs">
                     {[
                       {
-                        code: 'SB-104',
-                        title: 'Migrate OAuth refresh token rotation to Redis store',
-                        owner: 'Sarah Lin',
-                        priority: 'URGENT',
-                        priorityVariant: 'danger',
-                        status: 'IN_PROGRESS',
-                        statusVariant: 'primary',
-                        sla: 'Today (3h rem)',
-                      },
-                      {
-                        code: 'SB-98',
-                        title: 'Department audit log cascade filter by organization',
-                        owner: 'David Vance',
-                        priority: 'HIGH',
-                        priorityVariant: 'warning',
+                        code: 'TODO',
+                        title: 'Queued & Backlog Deliverables',
+                        count: liveTasksTodo,
                         status: 'TODO',
                         statusVariant: 'neutral',
-                        sla: 'In 2 days',
                       },
                       {
-                        code: 'SB-95',
-                        title: 'Workload capacity allocation recalculator hook',
-                        owner: 'Marcus Reed',
-                        priority: 'MEDIUM',
-                        priorityVariant: 'info',
+                        code: 'ACTIVE',
+                        title: 'In-Progress Engineering & Operations Tasks',
+                        count: liveTasksInProgress,
                         status: 'IN_PROGRESS',
                         statusVariant: 'primary',
-                        sla: 'In 3 days',
                       },
                       {
-                        code: 'SB-89',
-                        title: 'Production MySQL foreign key index verification',
-                        owner: 'Elena Rostova',
-                        priority: 'HIGH',
-                        priorityVariant: 'warning',
+                        code: 'BLOCKED',
+                        title: 'Blocked Items Flagged for Lead Intervention',
+                        count: liveTasksBlocked,
+                        status: 'BLOCKED',
+                        statusVariant: 'danger',
+                      },
+                      {
+                        code: 'DONE',
+                        title: 'Completed & Approved Deliverables',
+                        count: liveTasksCompleted,
                         status: 'COMPLETED',
                         statusVariant: 'success',
-                        sla: 'Resolved',
                       },
                     ].map((row) => (
                       <div
@@ -585,17 +706,12 @@ export function LandingPage() {
                             </span>
                           </div>
                           <p className="text-[11px] text-slate-500 mt-0.5">
-                            Assigned to <strong className="text-slate-700">{row.owner}</strong> • Target: {row.sla}
+                            Live count: <strong className="text-slate-700">{row.count}</strong> ({pctOf(row.count)}% of tracked tasks)
                           </p>
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          <Badge variant={row.priorityVariant} size="sm" dot>
-                            {row.priority}
-                          </Badge>
-                          <Badge variant={row.statusVariant} size="sm">
-                            {row.status.replace('_', ' ')}
-                          </Badge>
-                        </div>
+                        <Badge variant={row.statusVariant} size="sm">
+                          {row.status.replace('_', ' ')}
+                        </Badge>
                       </div>
                     ))}
                   </div>
@@ -612,81 +728,61 @@ export function LandingPage() {
                         Squad Headcount & Capacity Distribution
                       </h4>
                       <p className="text-xs text-slate-500 mt-0.5">
-                        Live task load mapped against weekly capacity limits.
+                        {liveWorkload.length > 0
+                          ? 'Live task load from your organization workload endpoint.'
+                          : 'Sign in to inspect per-member workload allocations in your organization.'}
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold">
-                        Optimal Squad Load
-                      </span>
-                    </div>
+                    <Link to={isAuthenticated ? ROUTES.WORKLOAD : ROUTES.LOGIN}>
+                      <Button variant="outline" size="xs" className="text-xs">
+                        {isAuthenticated ? 'Open Workload Map' : 'Sign In to View'}
+                      </Button>
+                    </Link>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {[
-                      {
-                        name: 'Sarah Lin',
-                        role: 'Team Lead',
-                        tasks: 6,
-                        max: 8,
-                        pct: 75,
-                        status: 'Balanced',
-                        color: 'bg-[#635BFF]',
-                      },
-                      {
-                        name: 'Elena Rostova',
-                        role: 'Senior Engineer',
-                        tasks: 7,
-                        max: 8,
-                        pct: 88,
-                        status: 'Near Limit',
-                        color: 'bg-amber-500',
-                      },
-                      {
-                        name: 'David Vance',
-                        role: 'Product Operations',
-                        tasks: 4,
-                        max: 8,
-                        pct: 50,
-                        status: 'Bandwidth Available',
-                        color: 'bg-emerald-600',
-                      },
-                      {
-                        name: 'Marcus Reed',
-                        role: 'Systems Engineer',
-                        tasks: 5,
-                        max: 8,
-                        pct: 62,
-                        status: 'Balanced',
-                        color: 'bg-[#635BFF]',
-                      },
-                    ].map((m) => (
-                      <div
-                        key={m.name}
-                        className="p-4 rounded-xl border border-slate-100 bg-slate-50/50 space-y-2.5"
-                      >
-                        <div className="flex items-center justify-between text-xs">
-                          <div>
-                            <span className="font-bold text-slate-900">{m.name}</span>
-                            <span className="text-slate-400 font-normal ml-1.5">({m.role})</span>
-                          </div>
-                          <span className="font-mono text-slate-600 font-semibold">
-                            {m.tasks}/{m.max} tasks
-                          </span>
-                        </div>
-                        <div className="w-full h-2 rounded-full bg-slate-200/80 overflow-hidden">
+                  {liveWorkload.length > 0 ? (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {liveWorkload.map((m) => {
+                        const active = m.activeTasks ?? 0
+                        const total = Math.max(1, m.totalTasks ?? active)
+                        const pct = Math.min(100, Math.round((active / total) * 100))
+                        return (
                           <div
-                            className={`h-full ${m.color} rounded-full`}
-                            style={{ width: `${m.pct}%` }}
-                          />
-                        </div>
-                        <div className="flex items-center justify-between text-[11px] text-slate-500">
-                          <span>{m.pct}% allocation</span>
-                          <span className="font-medium text-slate-700">{m.status}</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                            key={m.userId}
+                            className="p-4 rounded-xl border border-slate-100 bg-slate-50/50 space-y-2.5"
+                          >
+                            <div className="flex items-center justify-between text-xs">
+                              <div>
+                                <span className="font-bold text-slate-900">
+                                  {m.firstName} {m.lastName}
+                                </span>
+                                <span className="text-slate-400 font-normal ml-1.5">({m.role})</span>
+                              </div>
+                              <span className="font-mono text-slate-600 font-semibold">
+                                {active} active / {m.totalTasks ?? 0} total
+                              </span>
+                            </div>
+                            <div className="w-full h-2 rounded-full bg-slate-200/80 overflow-hidden">
+                              <div
+                                className="h-full bg-[#635BFF] rounded-full"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                            <div className="flex items-center justify-between text-[11px] text-slate-500">
+                              <span>{m.completedTasks ?? 0} completed</span>
+                              <span className="font-medium text-slate-700">
+                                {m.overdueTasks ?? 0} overdue
+                              </span>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ) : (
+                    <div className="p-6 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 text-center text-xs text-slate-500">
+                      Member-level workload metrics are tenant-isolated and visible exclusively to authenticated workspace members.
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -700,54 +796,38 @@ export function LandingPage() {
                     </span>
                     <span className="text-[11px] font-mono text-slate-400">Strict Organization Scoped</span>
                   </div>
-                  <div className="space-y-2 text-xs font-mono">
-                    {[
-                      {
-                        time: '14:22:10',
-                        action: 'TASK_STATUS_CHANGED',
-                        actor: 'Sarah Lin',
-                        detail: 'marked SB-104 as IN_PROGRESS',
-                        badge: 'primary',
-                      },
-                      {
-                        time: '13:05:40',
-                        action: 'TASK_ASSIGNED',
-                        actor: 'Elena Rostova',
-                        detail: 'assigned Marcus Reed to SB-95',
-                        badge: 'info',
-                      },
-                      {
-                        time: '11:15:02',
-                        action: 'PROJECT_MILESTONE_UPDATED',
-                        actor: 'System Automation',
-                        detail: 'Sprint 24 delivery target locked',
-                        badge: 'success',
-                      },
-                      {
-                        time: '09:40:18',
-                        action: 'SLA_BREACH_WARNING',
-                        actor: 'SLA Monitor Engine',
-                        detail: 'SB-104 deadline approaching in 3 hours',
-                        badge: 'warning',
-                      },
-                    ].map((entry, idx) => (
-                      <div
-                        key={idx}
-                        className="p-2.5 rounded-lg bg-slate-50/80 border border-slate-100 flex items-center justify-between gap-3"
-                      >
-                        <div className="flex items-center gap-2 truncate">
-                          <span className="text-slate-400 text-[11px] shrink-0">[{entry.time}]</span>
-                          <Badge variant={entry.badge} size="sm">
-                            {entry.action}
-                          </Badge>
-                          <span className="text-slate-700 truncate font-sans text-xs">
-                            <strong className="text-slate-900">{entry.actor}</strong> {entry.detail}
-                          </span>
+                  {liveDashboard?.recentActivities?.length > 0 ? (
+                    <div className="space-y-2 text-xs font-mono">
+                      {liveDashboard.recentActivities.slice(0, 5).map((entry) => (
+                        <div
+                          key={entry.id}
+                          className="p-2.5 rounded-lg bg-slate-50/80 border border-slate-100 flex items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-2 truncate">
+                            <span className="text-slate-400 text-[11px] shrink-0">
+                              [{formatDateTime(entry.createdAt)}]
+                            </span>
+                            <Badge variant="primary" size="sm">
+                              {entry.action}
+                            </Badge>
+                            <span className="text-slate-700 truncate font-sans text-xs">
+                              <strong className="text-slate-900">
+                                {entry.user
+                                  ? `${entry.user.firstName || ''} ${entry.user.lastName || ''}`.trim()
+                                  : 'System'}
+                              </strong>{' '}
+                              {entry.details}
+                            </span>
+                          </div>
+                          <span className="text-[10px] text-slate-400 shrink-0">Logged</span>
                         </div>
-                        <span className="text-[10px] text-slate-400 shrink-0">Logged</span>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="p-6 rounded-xl border border-dashed border-slate-200 bg-slate-50/50 text-center text-xs text-slate-500">
+                      Audit trails are organization-scoped. Sign in to inspect real-time task, deliverable, and client portal audit logs.
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -756,9 +836,15 @@ export function LandingPage() {
             <div className="px-5 py-2.5 bg-slate-100/70 border-t border-slate-200/80 flex items-center justify-between text-[11px] text-slate-500">
               <span className="flex items-center gap-1.5">
                 <Sparkles className="w-3.5 h-3.5 text-[#635BFF]" />
-                Interactive demonstration of the SB Pvt. Ltd. operations platform
+                {telemetryError
+                  ? 'API offline — start backend server to stream live workspace telemetry'
+                  : 'Live database-backed telemetry from SB Pvt. Ltd. API'}
               </span>
-              <span className="font-mono text-slate-400">v2.4 Enterprise</span>
+              <span className="font-mono text-slate-400">
+                {publicOverview?.updatedAt
+                  ? `Synced ${formatDateTime(publicOverview.updatedAt)}`
+                  : 'Connecting...'}
+              </span>
             </div>
           </div>
         </div>

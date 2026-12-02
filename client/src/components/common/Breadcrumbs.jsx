@@ -2,14 +2,27 @@ import { Link, useLocation } from 'react-router-dom'
 import { ChevronRight, Home } from 'lucide-react'
 import { ROUTES } from '@/constants/routes'
 import { cn } from '@/utils/cn'
+import { useBreadcrumbLabels } from '@/utils/breadcrumbLabels'
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+const DYNAMIC_SEGMENT_FALLBACKS = {
+  projects: 'Project Workspace',
+  tasks: 'Task Details',
+  users: 'User Details',
+  'project-health': 'Project Health',
+}
 
 const ROUTE_LABELS = {
   tasks: 'Tasks',
   overdue: 'Overdue Tasks',
   projects: 'Projects',
+  'project-health': 'Project Health',
+  health: 'Health',
   workload: 'Workload',
   analytics: 'Analytics',
   notifications: 'Notifications',
+  preferences: 'Preferences',
   users: 'Users',
   organizations: 'Organizations',
   departments: 'Departments',
@@ -20,6 +33,7 @@ const ROUTE_LABELS = {
 
 export function Breadcrumbs({ items, className }) {
   const location = useLocation()
+  const dynamicLabels = useBreadcrumbLabels()
 
   // Generate breadcrumb items automatically if not explicitly provided
   const breadcrumbList =
@@ -34,11 +48,24 @@ export function Breadcrumbs({ items, className }) {
       const list = [{ label: 'Workspace', href: ROUTES.DASHBOARD }]
       let currentPath = ''
 
-      pathSegments.forEach((segment) => {
+      pathSegments.forEach((segment, index) => {
         currentPath += `/${segment}`
-        const label = ROUTE_LABELS[segment.toLowerCase()] || segment.replace(/-/g, ' ')
+        const lower = segment.toLowerCase()
+
+        let resolvedLabel
+        if (UUID_REGEX.test(segment)) {
+          const parentSegment = pathSegments[index - 1]?.toLowerCase()
+          resolvedLabel =
+            dynamicLabels.get(lower) ||
+            DYNAMIC_SEGMENT_FALLBACKS[parentSegment] ||
+            'Details'
+        } else {
+          const label = ROUTE_LABELS[lower] || segment.replace(/-/g, ' ')
+          resolvedLabel = label.charAt(0).toUpperCase() + label.slice(1)
+        }
+
         list.push({
-          label: label.charAt(0).toUpperCase() + label.slice(1),
+          label: resolvedLabel,
           href: currentPath,
         })
       })

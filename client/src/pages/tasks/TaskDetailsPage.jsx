@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { tasksApi } from '@/api/endpoints/tasks'
 import { projectsApi } from '@/api/endpoints/projects'
+import { workstreamsApi } from '@/api/endpoints/workstreams'
 import { useAuth } from '@/hooks/useAuth'
 import { ROLES } from '@/constants/roles'
 import { ROUTES } from '@/constants/routes'
@@ -11,6 +12,7 @@ import { TaskStatusChangeModal } from '@/components/tasks/TaskStatusChangeModal'
 import { ConfirmationModal } from '@/components/common/ConfirmationModal'
 import { ErrorState } from '@/components/feedback/ErrorState'
 import { Button } from '@/components/ui/Button'
+import { setBreadcrumbLabel } from '@/utils/breadcrumbLabels'
 import { ArrowLeft, RotateCw, CheckCircle2, AlertCircle } from 'lucide-react'
 
 const MANAGEMENT_ROLES = [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.MANAGER, ROLES.TEAM_LEAD]
@@ -23,6 +25,7 @@ export function TaskDetailsPage() {
   // State
   const [task, setTask] = useState(null)
   const [members, setMembers] = useState([])
+  const [workstreams, setWorkstreams] = useState([])
   const [isLoading, setIsLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [error, setError] = useState(null)
@@ -80,20 +83,26 @@ export function TaskDetailsPage() {
 
       const taskData = res?.data?.task || res?.data || res
       setTask(taskData)
+      if (taskData?.title) {
+        setBreadcrumbLabel(taskId, taskData.title)
+      }
 
-      // Fetch project members only if user has admin privileges (backend restricts members endpoint to SUPER_ADMIN/ADMIN)
+      // Fetch project members & workstreams for edit selectors & metadata
       const projectId = taskData?.projectId || taskData?.project?.id
-      if (projectId && isAdmin) {
-        try {
-          const membersRes = await projectsApi.getMembers(projectId)
-          if (!isMountedRef.current) return
-          const memberList = membersRes?.data?.projectMembers || membersRes?.projectMembers || []
-          setMembers(memberList)
-        } catch {
-          if (isMountedRef.current) setMembers([])
-        }
+      if (projectId) {
+        const [membersRes, wsRes] = await Promise.all([
+          projectsApi.getMembers(projectId).catch(() => null),
+          workstreamsApi.getProjectWorkstreams(projectId).catch(() => null),
+        ])
+        if (!isMountedRef.current) return
+        const memberList =
+          membersRes?.data?.projectMembers || membersRes?.projectMembers || []
+        const wsList = wsRes?.data?.workstreams || wsRes?.workstreams || []
+        setMembers(Array.isArray(memberList) ? memberList : [])
+        setWorkstreams(Array.isArray(wsList) ? wsList : [])
       } else {
         setMembers([])
+        setWorkstreams([])
       }
     } catch (err) {
       if (!isMountedRef.current) return
@@ -105,7 +114,7 @@ export function TaskDetailsPage() {
         setIsRefreshing(false)
       }
     }
-  }, [taskId, isAdmin])
+  }, [taskId])
 
   useEffect(() => {
     setIsLoading(true)
@@ -130,12 +139,16 @@ export function TaskDetailsPage() {
     }
   }
 
-  const handleStatusChange = async ({ status, comment }) => {
+  const handleStatusChange = async (statusInput) => {
+    const nextStatus = typeof statusInput === 'string' ? statusInput : statusInput?.status
+    const comment = typeof statusInput === 'object' ? statusInput?.comment : undefined
+    if (!nextStatus) return
+
     setIsActionLoading(true)
     try {
-      await tasksApi.updateTaskStatus(taskId, { status, comment })
+      await tasksApi.updateTaskStatus(taskId, { status: nextStatus, ...(comment ? { comment } : {}) })
       if (!isMountedRef.current) return
-      showFeedback(`Status changed to ${status.replace('_', ' ')}.`)
+      showFeedback(`Status changed to ${nextStatus.replace('_', ' ')}.`)
       setIsStatusOpen(false)
       await loadTaskData()
     } finally {
@@ -198,9 +211,9 @@ export function TaskDetailsPage() {
 
   return (
     <div className="space-y-6">
-      {/* Top breadcrumb & action bar */}
+      {/* Top navigation & action bar */}
       <div className="flex items-center justify-between gap-4 pb-1 border-b border-slate-200/80">
-        <div className="flex items-center gap-2 text-xs min-w-0">
+        <div className="flex items-center gap-2.5 text-xs min-w-0">
           <Button
             variant="outline"
             size="sm"
@@ -211,25 +224,11 @@ export function TaskDetailsPage() {
             <span>Back</span>
           </Button>
 
-          <span className="text-slate-300 hidden sm:inline">/</span>
-
-          <span className="text-slate-500 font-medium hidden sm:inline">
-            Tasks
-          </span>
-
           {task?.project && (
-            <>
-              <span className="text-slate-300 hidden sm:inline">/</span>
-              <span className="font-mono text-xs font-semibold text-slate-700 hidden sm:inline">
-                {task.project.code}
-              </span>
-            </>
+            <span className="font-mono text-xs font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded px-2 py-0.5 hidden sm:inline">
+              {task.project.code}
+            </span>
           )}
-
-          <span className="text-slate-300 hidden md:inline">/</span>
-          <span className="text-slate-900 font-semibold truncate hidden md:inline max-w-xs">
-            {task?.title}
-          </span>
         </div>
 
         <Button
@@ -247,11 +246,10 @@ export function TaskDetailsPage() {
       {/* Toast Feedback */}
       {feedback && (
         <div
-          className={`flex items-center gap-2.5 px-4 py-3 rounded-xl border text-xs font-semibold animate-in fade-in slide-in-from-top-2 duration-150 ${
-            feedback.type === 'error'
-              ? 'bg-rose-50 border-rose-200 text-rose-800'
-              : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-          }`}
+          className={`flex items-center gap-2.5 px-4 py-3 rounded-xl border text-xs font-semibold animate-in fade-in slide-in-from-top-2 duration-150 ${feedback.type === 'error'
+            ? 'bg-rose-50 border-rose-200 text-rose-800'
+            : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            }`}
         >
           {feedback.type === 'error' ? (
             <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
@@ -284,17 +282,20 @@ export function TaskDetailsPage() {
         initialData={task}
         project={task?.project}
         members={members}
+        workstreams={workstreams}
         isLoading={isActionLoading}
       />
 
       {/* Status Change Modal */}
-      <TaskStatusChangeModal
-        isOpen={isStatusOpen}
-        onClose={() => setIsStatusOpen(false)}
-        task={task}
-        onSubmit={handleStatusChange}
-        isLoading={isActionLoading}
-      />
+      {isStatusOpen && (
+        <TaskStatusChangeModal
+          isOpen={isStatusOpen}
+          onClose={() => setIsStatusOpen(false)}
+          task={task}
+          onSubmit={handleStatusChange}
+          isLoading={isActionLoading}
+        />
+      )}
 
       {/* Delete Confirmation Modal */}
       {isDeleteOpen && (

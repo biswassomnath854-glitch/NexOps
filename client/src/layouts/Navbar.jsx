@@ -1,3 +1,4 @@
+import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { Menu, Search } from 'lucide-react'
 import { Breadcrumbs } from '@/components/common/Breadcrumbs'
@@ -5,8 +6,32 @@ import { NotificationDropdown } from '@/components/common/NotificationDropdown'
 import { UserMenu } from '@/components/common/UserMenu'
 import { SBMonogram } from '@/components/common/SBLogo'
 import { ROUTES } from '@/constants/routes'
+import apiClient from '@/api/client'
 
 export function Navbar({ onOpenMobileSidebar, onOpenSearch }) {
+  const [apiStatus, setApiStatus] = useState('checking') // 'checking' | 'connected' | 'offline'
+
+  useEffect(() => {
+    let isMounted = true
+
+    const checkHealth = async () => {
+      try {
+        const res = await apiClient.get('/health', { timeout: 5000 })
+        if (!isMounted) return
+        setApiStatus(res?.success ? 'connected' : 'offline')
+      } catch {
+        if (isMounted) setApiStatus('offline')
+      }
+    }
+
+    checkHealth()
+    const interval = setInterval(checkHealth, 30000)
+
+    return () => {
+      isMounted = false
+      clearInterval(interval)
+    }
+  }, [])
   return (
     <header className="h-16 border-b border-slate-200/90 bg-white/95 backdrop-blur-xs sticky top-0 z-20 px-4 sm:px-6 flex items-center justify-between shadow-xs">
       {/* Left side: Hamburger button + Dynamic Breadcrumbs */}
@@ -63,10 +88,35 @@ export function Navbar({ onOpenMobileSidebar, onOpenSearch }) {
           <Search className="w-5 h-5" />
         </button>
 
-        {/* System Health / Status Indicator */}
-        <div className="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-medium">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-          API Connected
+        {/* Live System Health / Status Indicator */}
+        <div
+          className={`hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-medium transition-colors ${apiStatus === 'connected'
+            ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+            : apiStatus === 'checking'
+              ? 'bg-amber-50 border-amber-200 text-amber-700'
+              : 'bg-rose-50 border-rose-200 text-rose-700'
+            }`}
+          title={
+            apiStatus === 'connected'
+              ? 'Live API & database connection verified'
+              : apiStatus === 'checking'
+                ? 'Checking API connection...'
+                : 'API server unreachable'
+          }
+        >
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${apiStatus === 'connected'
+              ? 'bg-emerald-500 animate-pulse'
+              : apiStatus === 'checking'
+                ? 'bg-amber-500 animate-pulse'
+                : 'bg-rose-500'
+              }`}
+          />
+          {apiStatus === 'connected'
+            ? 'API Connected'
+            : apiStatus === 'checking'
+              ? 'Checking API...'
+              : 'API Offline'}
         </div>
 
         {/* Notification Popover Dropdown */}

@@ -157,8 +157,7 @@ const getProjectClientAuditLogs = async ({ projectId, user, query = {} }) => {
 
   if (
     user.role !== "SUPER_ADMIN" &&
-    user.organizationId &&
-    project.organizationId !== user.organizationId
+    (!user.organizationId || project.organizationId !== user.organizationId)
   ) {
     throw createServiceError(
       "You do not have access to projects outside your organization.",

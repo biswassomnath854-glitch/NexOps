@@ -15,6 +15,7 @@ import {
   Clock,
 } from 'lucide-react'
 import { clientInvitationsApi } from '@/api/endpoints/clientInvitations'
+import { useAuth } from '@/hooks/useAuth'
 import { Button } from '@/components/ui/Button'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
@@ -24,6 +25,7 @@ import { formatDate } from '@/utils/formatters'
 export function AcceptInvitationPage() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
+  const { user, isAuthenticated, logout } = useAuth()
   const token = searchParams.get('token')
 
   // Verification states
@@ -251,10 +253,21 @@ export function AcceptInvitationPage() {
 
               <Button
                 variant="primary"
-                onClick={() => navigate(ROUTES.LOGIN)}
+                onClick={async () => {
+                  if (
+                    isAuthenticated &&
+                    user?.email?.toLowerCase() !== invitationData?.email?.toLowerCase()
+                  ) {
+                    await logout()
+                  }
+                  navigate(ROUTES.LOGIN)
+                }}
                 className="w-full text-xs font-semibold flex items-center justify-center gap-2 py-2.5"
               >
-                Proceed to Login
+                {isAuthenticated &&
+                user?.email?.toLowerCase() !== invitationData?.email?.toLowerCase()
+                  ? 'Sign Out & Proceed to Login'
+                  : 'Proceed to Login'}
                 <ArrowRight className="w-4 h-4" />
               </Button>
             </CardContent>
@@ -316,6 +329,15 @@ export function AcceptInvitationPage() {
           </CardHeader>
 
           <CardContent className="p-6">
+            {invitationData?.accountExists && (
+              <div className="mb-4 p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-indigo-800 text-xs flex items-start gap-2">
+                <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-indigo-600" />
+                <span>
+                  An existing client account for <strong>{invitationData.email}</strong> will be linked to this project. Your existing account credentials remain unchanged.
+                </span>
+              </div>
+            )}
+
             {formError && (
               <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-xs flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />

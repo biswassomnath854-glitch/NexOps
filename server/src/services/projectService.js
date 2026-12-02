@@ -163,6 +163,23 @@ const findProjectById = async (
     );
   }
 
+  if (user && !MANAGEMENT_ROLES.includes(user.role)) {
+    const membership = await ProjectMember.findOne({
+      where: {
+        projectId,
+        userId: user.id,
+      },
+    });
+
+    if (!membership) {
+      throw createServiceError(
+        "Project membership is required to access this project.",
+        403,
+        "PROJECT_MEMBERSHIP_REQUIRED"
+      );
+    }
+  }
+
   return project;
 };
 

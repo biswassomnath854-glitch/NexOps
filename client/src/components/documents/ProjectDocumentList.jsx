@@ -7,6 +7,9 @@ import { projectDocumentsApi } from '@/api/endpoints/projectDocuments'
 import { projectsApi } from '@/api/endpoints/projects'
 import { UploadDocumentModal } from './UploadDocumentModal'
 import { formatDate } from '@/utils/formatters'
+import { extractBlobErrorMessage } from '@/utils/errors'
+import { ROLES } from '@/constants/roles'
+import { Alert } from '@/components/ui/Alert'
 import {
   FileText,
   Upload,
@@ -41,10 +44,16 @@ export function ProjectDocumentList({
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [actionLoading, setActionLoading] = useState(false)
   const [togglingDocId, setTogglingDocId] = useState(null)
+  const [error, setError] = useState(null)
+
+  const canManageClientVisibility = currentUser?.role
+    ? [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.MANAGER].includes(currentUser.role)
+    : false
 
   const handleToggleClientVisibility = async (doc) => {
-    if (!isManagement) return
+    if (!canManageClientVisibility) return
     setTogglingDocId(doc.id)
+    setError(null)
     try {
       await projectsApi.updateDocumentClientVisibility(projectId, doc.id, {
         isClientVisible: !doc.isClientVisible,
@@ -52,6 +61,11 @@ export function ProjectDocumentList({
       if (onDocumentsChange) onDocumentsChange()
     } catch (err) {
       console.error('Toggle client visibility error:', err)
+      setError(
+        err?.response?.data?.message ||
+          err?.message ||
+          'Failed to update client visibility.'
+      )
     } finally {
       setTogglingDocId(null)
     }
@@ -63,22 +77,34 @@ export function ProjectDocumentList({
   })
 
   const handleDownload = async (doc) => {
+    setError(null)
     try {
       await projectDocumentsApi.downloadDocument(doc.id, doc.originalName)
     } catch (err) {
       console.error('Download error:', err)
+      const msg = await extractBlobErrorMessage(
+        err,
+        `Failed to download "${doc.originalName || doc.title}".`
+      )
+      setError(msg)
     }
   }
 
   const handleDelete = async () => {
     if (!deleteTarget) return
     setActionLoading(true)
+    setError(null)
     try {
       await projectDocumentsApi.deleteDocument(deleteTarget.id)
       setDeleteTarget(null)
       if (onDocumentsChange) onDocumentsChange()
     } catch (err) {
       console.error('Delete document error:', err)
+      setError(
+        err?.response?.data?.message ||
+          err?.message ||
+          'Failed to delete project document.'
+      )
     } finally {
       setActionLoading(false)
     }
@@ -123,6 +149,12 @@ export function ProjectDocumentList({
           </Button>
         )}
       </div>
+
+      {error && (
+        <Alert variant="danger" title="Document Action Failed">
+          {error}
+        </Alert>
+      )}
 
       {/* Category Filter Pills */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
@@ -227,7 +259,7 @@ export function ProjectDocumentList({
                         {(doc.fileSize / 1024).toFixed(1)} KB
                       </td>
                       <td className="py-3 px-4">
-                        {isManagement ? (
+                        {canManageClientVisibility ? (
                           <button
                             type="button"
                             disabled={isToggling}

@@ -285,24 +285,28 @@ export function ProjectTable({
                       >
                         <Eye className="w-3.5 h-3.5" />
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => onManageMembers?.(proj)}
-                        className="hidden sm:inline-flex p-1.5 h-8 text-slate-500 hover:text-[#635BFF] hover:bg-[#635BFF]/10"
-                        title="Manage team members"
-                      >
-                        <Users className="w-3.5 h-3.5" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => onEdit?.(proj)}
-                        className="hidden sm:inline-flex p-1.5 h-8 text-slate-500 hover:text-[#635BFF] hover:bg-[#635BFF]/10"
-                        title="Edit configuration"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </Button>
+                      {onManageMembers && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => onManageMembers(proj)}
+                          className="hidden sm:inline-flex p-1.5 h-8 text-slate-500 hover:text-[#635BFF] hover:bg-[#635BFF]/10"
+                          title="Manage team members"
+                        >
+                          <Users className="w-3.5 h-3.5" />
+                        </Button>
+                      )}
+                      {onEdit && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => onEdit(proj)}
+                          className="hidden sm:inline-flex p-1.5 h-8 text-slate-500 hover:text-[#635BFF] hover:bg-[#635BFF]/10"
+                          title="Edit configuration"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </Button>
+                      )}
                       <ProjectActionMenu
                         project={proj}
                         onView={onView}

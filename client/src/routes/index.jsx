@@ -5,6 +5,7 @@ import { ProtectedRoute } from './ProtectedRoute'
 import { PublicRoute } from './PublicRoute'
 import { RouteLoadingFallback } from '@/components/common/RouteLoadingFallback'
 import { ROUTES } from '@/constants/routes'
+import { ADMIN_ROLES, MANAGEMENT_ROLES } from '@/constants/navigation'
 
 // Public marketing & auth pages (lazy-loaded)
 const LandingPage = lazy(() =>
@@ -152,7 +153,7 @@ export const router = createBrowserRouter([
           },
           {
             path: '/tasks/overdue',
-            element: <Navigate to={ROUTES.PROJECT_HEALTH} replace />,
+            element: <Navigate to={ROUTES.OVERDUE_TASKS} replace />,
           },
           {
             path: ROUTES.PROJECTS,
@@ -163,12 +164,17 @@ export const router = createBrowserRouter([
             element: <ProjectDetailsPage />,
           },
           {
-            path: ROUTES.WORKLOAD,
-            element: <WorkloadPage />,
-          },
-          {
-            path: ROUTES.ANALYTICS,
-            element: <AnalyticsPage />,
+            element: <ProtectedRoute allowedRoles={MANAGEMENT_ROLES} />,
+            children: [
+              {
+                path: ROUTES.WORKLOAD,
+                element: <WorkloadPage />,
+              },
+              {
+                path: ROUTES.ANALYTICS,
+                element: <AnalyticsPage />,
+              },
+            ],
           },
           {
             path: ROUTES.NOTIFICATIONS,
@@ -179,16 +185,21 @@ export const router = createBrowserRouter([
             element: <NotificationPreferencesPage />,
           },
           {
-            path: ROUTES.USERS,
-            element: <UsersPage />,
-          },
-          {
-            path: ROUTES.DEPARTMENTS,
-            element: <DepartmentsPage />,
-          },
-          {
-            path: ROUTES.ORGANIZATIONS,
-            element: <OrganizationsPage />,
+            element: <ProtectedRoute allowedRoles={ADMIN_ROLES} />,
+            children: [
+              {
+                path: ROUTES.USERS,
+                element: <UsersPage />,
+              },
+              {
+                path: ROUTES.DEPARTMENTS,
+                element: <DepartmentsPage />,
+              },
+              {
+                path: ROUTES.ORGANIZATIONS,
+                element: <OrganizationsPage />,
+              },
+            ],
           },
           {
             path: ROUTES.SETTINGS,

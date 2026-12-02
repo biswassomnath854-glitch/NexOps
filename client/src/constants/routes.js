@@ -16,7 +16,7 @@ export const ROUTES = {
   DASHBOARD: '/dashboard',
   TASKS: '/tasks',
   TASK_DETAILS: (id = ':taskId') => `/tasks/${id}`,
-  OVERDUE_TASKS: '/project-health',
+  OVERDUE_TASKS: '/tasks?deadline=OVERDUE',
   PROJECT_HEALTH: '/project-health',
   PROJECT_HEALTH_DETAILS: (id = ':projectId') => `/projects/${id}/health`,
   PROJECTS: '/projects',

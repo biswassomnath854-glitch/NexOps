@@ -3,7 +3,9 @@
  */
 
 export const API_CONFIG = {
-  BASE_URL: (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL) || 'http://localhost:5000/api',
+  BASE_URL:
+    (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_BASE_URL) ||
+    (typeof window !== 'undefined' ? '/api' : 'http://localhost:5000/api'),
   TIMEOUT: 30000,
   TOKEN_STORAGE_KEY: 'access_token',
   REFRESH_TOKEN_STORAGE_KEY: 'refresh_token',
@@ -14,6 +16,8 @@ export const API_ENDPOINTS = {
   AUTH: {
     LOGIN: '/auth/login',
     REGISTER: '/auth/register',
+    JOIN_REQUEST: '/auth/join-request',
+    JOIN_REQUEST_STATUS: (id) => `/auth/join-request-status/${id}`,
     REFRESH: '/auth/refresh',
     LOGOUT: '/auth/logout',
     ME: '/auth/me',
@@ -21,6 +25,9 @@ export const API_ENDPOINTS = {
   USERS: {
     BASE: '/users',
     BY_ID: (id) => `/users/${id}`,
+    JOIN_REQUESTS: '/users/join-requests',
+    APPROVE_JOIN_REQUEST: (id) => `/users/join-requests/${id}/approve`,
+    REJECT_JOIN_REQUEST: (id) => `/users/join-requests/${id}/reject`,
   },
   ORGANIZATIONS: {
     BASE: '/organizations',

@@ -259,7 +259,7 @@ export function DashboardPage() {
                 {overdueCount > 0 && (
                   <button
                     type="button"
-                    onClick={() => navigate(ROUTES.PROJECT_HEALTH)}
+                    onClick={() => navigate(ROUTES.OVERDUE_TASKS)}
                     className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-rose-100/90 text-rose-800 border border-rose-200 text-xs font-semibold hover:bg-rose-200/70 transition-colors cursor-pointer"
                   >
                     <AlertOctagon className="w-3 h-3 text-rose-600" />
@@ -269,7 +269,7 @@ export function DashboardPage() {
                 {blockedCount > 0 && (
                   <button
                     type="button"
-                    onClick={() => navigate(ROUTES.TASKS)}
+                    onClick={() => navigate(`${ROUTES.TASKS}?status=BLOCKED`)}
                     className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-100/90 text-amber-800 border border-amber-200 text-xs font-semibold hover:bg-amber-200/70 transition-colors cursor-pointer"
                   >
                     <AlertTriangle className="w-3 h-3 text-amber-600" />
@@ -279,7 +279,7 @@ export function DashboardPage() {
                 {dueTodayCount > 0 && (
                   <button
                     type="button"
-                    onClick={() => navigate(ROUTES.TASKS)}
+                    onClick={() => navigate(`${ROUTES.TASKS}?deadline=DUE_TODAY`)}
                     className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-xs font-medium hover:bg-amber-100 transition-colors cursor-pointer"
                   >
                     <Clock className="w-3 h-3 text-amber-600" />

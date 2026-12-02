@@ -27,6 +27,9 @@ import {
 } from 'lucide-react'
 import { searchApi } from '@/api/endpoints/search'
 import { useDebounce } from '@/hooks/useDebounce'
+import { useAuth } from '@/hooks/useAuth'
+import { ADMIN_ROLES } from '@/constants/navigation'
+import { ROLES } from '@/constants/roles'
 import { ROUTES } from '@/constants/routes'
 import { cn } from '@/utils/cn'
 
@@ -268,11 +271,12 @@ export function SearchResults({
   flatItems: _flatItems,
   onSelect,
   itemRefs,
+  canSearchUsers = false,
 }) {
   const { users, projects, tasks } = results
 
   const totalCount =
-    (users?.pagination?.totalItems || 0) +
+    (canSearchUsers ? users?.pagination?.totalItems || 0 : 0) +
     (projects?.pagination?.totalItems || 0) +
     (tasks?.pagination?.totalItems || 0) +
     (results?.workstreams?.workstreams?.length || 0) +
@@ -298,8 +302,8 @@ export function SearchResults({
 
   return (
     <div>
-      {/* ── Users ────────────────────────────────────────────────────── */}
-      {users?.users?.length > 0 && (
+      {/* ── Users (Admin only) ───────────────────────────────────────── */}
+      {canSearchUsers && users?.users?.length > 0 && (
         <SearchResultGroup
           label="Users"
           icon={User}
@@ -507,8 +511,12 @@ export function SearchResults({
  */
 export function GlobalSearchModal({ isOpen, onClose }) {
   const navigate = useNavigate()
+  const { user } = useAuth()
   const inputRef = useRef(null)
   const scrollRef = useRef(null)
+
+  const isClient = user?.role === ROLES.CLIENT
+  const canSearchUsers = ADMIN_ROLES.includes(user?.role)
 
   const [query, setQuery] = useState('')
   const [results, setResults] = useState(null) // null = not yet searched
@@ -522,7 +530,10 @@ export function GlobalSearchModal({ isOpen, onClose }) {
   const flatItems = useMemo(() => {
     return results
       ? [
-          ...(results.users?.users || []).map((u) => ({ type: 'user', item: u })),
+          ...(canSearchUsers ? results.users?.users || [] : []).map((u) => ({
+            type: 'user',
+            item: u,
+          })),
           ...(results.projects?.projects || []).map((p) => ({ type: 'project', item: p })),
           ...(results.tasks?.tasks || []).map((t) => ({ type: 'task', item: t })),
           ...(results.workstreams?.workstreams || []).map((w) => ({ type: 'workstream', item: w })),
@@ -530,10 +541,12 @@ export function GlobalSearchModal({ isOpen, onClose }) {
           ...(results.submissions?.submissions || []).map((s) => ({ type: 'submission', item: s })),
         ]
       : []
-  }, [results])
+  }, [results, canSearchUsers])
 
   // Build quick-action flat list (only shown when query is empty)
-  const quickItems = QUICK_ACTIONS
+  const quickItems = isClient
+    ? [{ label: 'Client Portal', href: ROUTES.CLIENT_PROJECTS, icon: FolderKanban, category: 'Portal' }]
+    : QUICK_ACTIONS
 
   // Total keyboard-navigable count
   const navCount = query.trim().length >= MIN_QUERY_LENGTH
@@ -560,7 +573,7 @@ export function GlobalSearchModal({ isOpen, onClose }) {
   // ── Search effect ─────────────────────────────────────────────────────────
   useEffect(() => {
     const trimmed = debouncedQuery
-    if (!trimmed || trimmed.length < MIN_QUERY_LENGTH) {
+    if (isClient || !trimmed || trimmed.length < MIN_QUERY_LENGTH) {
       setResults(null)
       setError(null)
       setIsLoading(false)
@@ -604,7 +617,7 @@ export function GlobalSearchModal({ isOpen, onClose }) {
     return () => {
       isMounted = false
     }
-  }, [debouncedQuery])
+  }, [debouncedQuery, isClient])
 
   // ── Keyboard handler ──────────────────────────────────────────────────────
   const handleClose = useCallback(() => {
@@ -616,7 +629,9 @@ export function GlobalSearchModal({ isOpen, onClose }) {
     ({ type, item }) => {
       handleClose()
       if (type === 'user') {
-        navigate(ROUTES.USERS)
+        if (canSearchUsers) {
+          navigate(ROUTES.USERS)
+        }
       } else if (type === 'project') {
         navigate(ROUTES.PROJECT_DETAILS(item.id))
       } else if (type === 'task') {
@@ -629,7 +644,7 @@ export function GlobalSearchModal({ isOpen, onClose }) {
         navigate(ROUTES.TASK_DETAILS(item.taskId))
       }
     },
-    [handleClose, navigate]
+    [canSearchUsers, handleClose, navigate]
   )
 
   const handleQuickAction = useCallback(
@@ -637,7 +652,7 @@ export function GlobalSearchModal({ isOpen, onClose }) {
       handleClose()
       navigate(href)
     },
-    [handleClose, navigate]
+    [canSearchUsers, handleClose, navigate]
   )
 
   useEffect(() => {
@@ -688,9 +703,12 @@ export function GlobalSearchModal({ isOpen, onClose }) {
 
   const hasAnyResults =
     results &&
-    ((results.users?.users?.length || 0) +
+    ((canSearchUsers ? results.users?.users?.length || 0 : 0) +
       (results.projects?.projects?.length || 0) +
-      (results.tasks?.tasks?.length || 0)) > 0
+      (results.tasks?.tasks?.length || 0) +
+      (results.workstreams?.workstreams?.length || 0) +
+      (results.documents?.documents?.length || 0) +
+      (results.submissions?.submissions?.length || 0)) > 0
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center pt-12 sm:pt-20 px-4">
@@ -727,7 +745,11 @@ export function GlobalSearchModal({ isOpen, onClose }) {
             inputRef.current?.focus()
           }}
           isLoading={isLoading}
-          placeholder="Search tasks, projects, users…"
+          placeholder={
+            canSearchUsers
+              ? 'Search tasks, projects, users…'
+              : 'Search tasks, projects, deliverables…'
+          }
         />
 
         {/* ── Body ─────────────────────────────────────────────────────────── */}
@@ -780,7 +802,8 @@ export function GlobalSearchModal({ isOpen, onClose }) {
               <div className="mt-3 mx-3 rounded-xl bg-gradient-to-r from-indigo-50 to-violet-50 border border-indigo-100/60 px-3 py-2.5 flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-indigo-400 shrink-0" />
                 <p className="text-[11px] text-indigo-600">
-                  Type at least <strong>2 characters</strong> to search across users, projects, and tasks.
+                  Type at least <strong>2 characters</strong> to search across{' '}
+                  {canSearchUsers ? 'users, projects, and tasks' : 'projects, tasks, and deliverables'}.
                 </p>
               </div>
             </div>
@@ -842,6 +865,7 @@ export function GlobalSearchModal({ isOpen, onClose }) {
                   flatItems={flatItems}
                   onSelect={handleSelect}
                   itemRefs={itemRefs}
+                  canSearchUsers={canSearchUsers}
                 />
               ) : (
                 <div className="flex flex-col items-center justify-center py-12 text-center">

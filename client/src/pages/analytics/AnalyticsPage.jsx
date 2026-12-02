@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useMemo, memo } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef, memo } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { analyticsApi } from '@/api/endpoints/analytics'
@@ -232,22 +233,27 @@ export function AnalyticsPage() {
   const [isLoading, setIsLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [error, setError] = useState(null)
+  const taskRequestIdRef = useRef(0)
 
   const isManagement =
     user?.role &&
     [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.MANAGER, ROLES.TEAM_LEAD].includes(user.role)
 
-  const loadAnalytics = useCallback(async () => {
+  const loadProjectAnalytics = useCallback(async () => {
+    const projectRes = await analyticsApi.getProjectAnalytics()
+    setProjectAnalytics(projectRes?.data || projectRes)
+  }, [])
+
+  const loadTaskAnalytics = useCallback(async () => {
+    const reqId = ++taskRequestIdRef.current
     try {
       const taskParams = selectedProjectId ? { projectId: selectedProjectId } : undefined
-      const [taskRes, projectRes] = await Promise.all([
-        analyticsApi.getTaskAnalytics(taskParams),
-        analyticsApi.getProjectAnalytics(),
-      ])
+      const taskRes = await analyticsApi.getTaskAnalytics(taskParams)
+      if (reqId !== taskRequestIdRef.current) return
       setTaskAnalytics(taskRes?.data?.analytics || taskRes?.analytics || taskRes?.data || taskRes)
-      setProjectAnalytics(projectRes?.data || projectRes)
       setError(null)
     } catch (err) {
+      if (reqId !== taskRequestIdRef.current) return
       console.error('Analytics load failed:', err)
       setError(err.message || 'Unable to load analytics data.')
     }
@@ -255,15 +261,26 @@ export function AnalyticsPage() {
 
   const handleRefresh = async () => {
     setIsRefreshing(true)
-    await loadAnalytics()
-    setIsRefreshing(false)
+    try {
+      await Promise.all([loadProjectAnalytics(), loadTaskAnalytics()])
+    } catch (err) {
+      console.error('Analytics refresh failed:', err)
+      setError(err.message || 'Unable to refresh analytics data.')
+    } finally {
+      setIsRefreshing(false)
+    }
   }
 
   const handleRetry = async () => {
     setIsLoading(true)
     setError(null)
-    await loadAnalytics()
-    setIsLoading(false)
+    try {
+      await Promise.all([loadProjectAnalytics(), loadTaskAnalytics()])
+    } catch (err) {
+      setError(err.message || 'Unable to load analytics data.')
+    } finally {
+      setIsLoading(false)
+    }
   }
 
   const handleResetProjectFilter = () => {
@@ -271,14 +288,21 @@ export function AnalyticsPage() {
   }
 
   useEffect(() => {
+    loadProjectAnalytics().catch((err) => {
+      console.error('Project analytics load failed:', err)
+      setError((prev) => prev || err.message || 'Unable to load project analytics.')
+    })
+  }, [loadProjectAnalytics])
+
+  useEffect(() => {
     let ignore = false
     async function init() {
-      await loadAnalytics()
+      await loadTaskAnalytics()
       if (!ignore) setIsLoading(false)
     }
     init()
     return () => { ignore = true }
-  }, [loadAnalytics])
+  }, [loadTaskAnalytics])
 
   /* ─── Extract Real Data Structures ─── */
   const overview = taskAnalytics?.overview || EMPTY_OBJECT
@@ -292,12 +316,15 @@ export function AnalyticsPage() {
 
   /* Dropdown project filter options */
   const projectOptions = useMemo(() => [
-    { value: '', label: 'All Organization Projects' },
+    {
+      value: '',
+      label: scope === 'PERSONAL' ? 'My Projects' : 'All Organization Projects',
+    },
     ...projects.map((p) => ({
       value: p.projectId,
       label: `${p.name} ${p.code ? `(${p.code})` : ''}`,
     })),
-  ], [projects])
+  ], [projects, scope])
 
   const activeProjectObj = useMemo(() => {
     return projects.find((p) => p.projectId === selectedProjectId)
@@ -369,10 +396,6 @@ export function AnalyticsPage() {
             ? 'Operational intelligence summarizing performance across tasks, completion ratios, priority distribution, and project milestones.'
             : 'Personal performance summary tracking your assigned tasks, completion progress, and project involvement.'
         }
-        breadcrumbs={[
-          { label: 'Dashboard', href: ROUTES.DASHBOARD },
-          { label: 'Analytics' },
-        ]}
         actions={
           <div className="flex flex-wrap items-center gap-3">
             <Badge variant={scope === 'ORGANIZATION' ? 'primary' : 'info'} dot>
@@ -763,14 +786,23 @@ export function AnalyticsPage() {
                         {/* Name & Code */}
                         <td className="px-6 py-3.5">
                           <div className="flex items-center gap-2">
-                            <span className="font-semibold text-slate-900 truncate">
+                            <Link
+                              to={ROUTES.PROJECT_DETAILS(p.projectId)}
+                              className="font-semibold text-slate-900 hover:text-[#635BFF] transition-colors truncate"
+                            >
                               {p.name}
-                            </span>
+                            </Link>
                             {p.code && (
                               <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200/80">
                                 {p.code}
                               </span>
                             )}
+                            <Link
+                              to={ROUTES.PROJECT_HEALTH_DETAILS(p.projectId)}
+                              className="text-[11px] font-medium text-indigo-600 hover:underline ml-auto shrink-0"
+                            >
+                              Health
+                            </Link>
                           </div>
                         </td>
 

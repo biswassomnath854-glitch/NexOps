@@ -1,8 +1,10 @@
 const fs = require("fs/promises");
 const path = require("path");
+const { Op } = require("sequelize");
 
 const {
   TaskAttachment,
+  TaskSubmissionAttachment,
   Task,
   User,
 } = require("../models");
@@ -240,8 +242,30 @@ const getTaskAttachments = async ({
       offset,
     });
 
+  const attachmentIds = rows.map((row) => row.id);
+  let submissionLinkedIds = new Set();
+
+  if (attachmentIds.length > 0) {
+    const linkedRows = await TaskSubmissionAttachment.findAll({
+      where: {
+        organizationId,
+        attachmentId: {
+          [Op.in]: attachmentIds,
+        },
+      },
+      attributes: ["attachmentId"],
+      raw: true,
+    });
+    submissionLinkedIds = new Set(linkedRows.map((row) => row.attachmentId));
+  }
+
+  const annotatedRows = rows.map((row) => ({
+    ...row.toJSON(),
+    isSubmissionAttachment: submissionLinkedIds.has(row.id),
+  }));
+
   return {
-    attachments: rows,
+    attachments: annotatedRows,
     pagination: {
       page: normalizedPage,
       limit: normalizedLimit,
@@ -383,6 +407,23 @@ const deleteTaskAttachment = async ({
     const error = new Error("Attachment not found.");
     error.statusCode = 404;
     error.code = "ATTACHMENT_NOT_FOUND";
+    throw error;
+  }
+
+  const submissionLink = await TaskSubmissionAttachment.findOne({
+    where: {
+      organizationId,
+      attachmentId: attachment.id,
+    },
+    attributes: ["id"],
+  });
+
+  if (submissionLink) {
+    const error = new Error(
+      "Files attached to a formal work submission cannot be deleted from generic attachments."
+    );
+    error.statusCode = 409;
+    error.code = "SUBMISSION_ATTACHMENT_LOCKED";
     throw error;
   }
 

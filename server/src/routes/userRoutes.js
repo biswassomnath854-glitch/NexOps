@@ -7,6 +7,9 @@ const {
   updateUser,
   updateUserStatus,
   deleteUser,
+  getJoinRequests,
+  approveJoinRequest,
+  rejectJoinRequest,
 } = require("../controllers/userController");
 
 const { authenticate } = require("../middleware/authMiddleware");
@@ -16,6 +19,7 @@ const {
   createUserSchema,
   updateUserSchema,
   updateUserStatusSchema,
+  approveJoinRequestSchema,
   validateUuidParam,
 } = require("../validators/userValidator");
 
@@ -61,12 +65,42 @@ const validateUserId = (req, res, next) => {
   next();
 };
 
+const validateRequestId = (req, res, next) => {
+  const { error, value } = validateUuidParam(req.params.requestId);
+
+  if (error) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid join request ID.",
+      code: "INVALID_REQUEST_ID",
+    });
+  }
+
+  req.params.requestId = value;
+  next();
+};
+
 router.use(
   authenticate,
   authorize("SUPER_ADMIN", "ADMIN")
 );
 
 router.get("/", getUsers);
+
+router.get("/join-requests", getJoinRequests);
+
+router.post(
+  "/join-requests/:requestId/approve",
+  validateRequestId,
+  validateBody(approveJoinRequestSchema),
+  approveJoinRequest
+);
+
+router.post(
+  "/join-requests/:requestId/reject",
+  validateRequestId,
+  rejectJoinRequest
+);
 
 router.get(
   "/:userId",

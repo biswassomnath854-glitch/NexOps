@@ -32,6 +32,10 @@ import {
 export function ProjectDetails({
   project,
   members = [],
+  tasks: propTasks,
+  healthSummary = null,
+  isLoadingTasks: propIsLoadingTasks = false,
+  onCreateTask,
   onEdit,
   onChangeStatus,
   onOpenAddMember,
@@ -39,30 +43,34 @@ export function ProjectDetails({
   onRemoveMember,
 }) {
   const navigate = useNavigate()
-  const [tasks, setTasks] = useState([])
-  const [isLoadingTasks, setIsLoadingTasks] = useState(true)
+  const [fetchedTasks, setFetchedTasks] = useState([])
+  const [isFetchingTasks, setIsFetchingTasks] = useState(() => propTasks === undefined)
 
   // Task filter & search
   const [taskStatusFilter, setTaskStatusFilter] = useState('ALL')
   const [taskSearch, setTaskSearch] = useState('')
 
   useEffect(() => {
+    if (propTasks !== undefined) {
+      return
+    }
     let ignore = false
     async function fetchTasks() {
       if (!project?.id) {
-        setIsLoadingTasks(false)
+        setIsFetchingTasks(false)
         return
       }
+      setIsFetchingTasks(true)
       try {
         const res = await projectsApi.getProjectTasks(project.id)
         if (!ignore) {
           const taskList = res?.data?.tasks || res?.tasks || res?.data || []
-          setTasks(Array.isArray(taskList) ? taskList : [])
+          setFetchedTasks(Array.isArray(taskList) ? taskList : [])
         }
       } catch {
-        if (!ignore) setTasks([])
+        if (!ignore) setFetchedTasks([])
       } finally {
-        if (!ignore) setIsLoadingTasks(false)
+        if (!ignore) setIsFetchingTasks(false)
       }
     }
 
@@ -70,16 +78,23 @@ export function ProjectDetails({
     return () => {
       ignore = true
     }
-  }, [project])
+  }, [project?.id, propTasks])
 
   if (!project) return null
 
-  // Calculate task summary statistics
-  const totalTasks = tasks.length
-  const completedTasks = tasks.filter((t) => t.status === 'COMPLETED').length
-  const inProgressTasks = tasks.filter((t) => t.status === 'IN_PROGRESS').length
-  const blockedTasks = tasks.filter((t) => t.status === 'BLOCKED').length
-  const todoTasks = tasks.filter((t) => t.status === 'TODO').length
+  const tasks = propTasks !== undefined ? propTasks : fetchedTasks
+  const isLoadingTasks = propTasks !== undefined ? propIsLoadingTasks : isFetchingTasks
+
+  // Calculate task summary statistics (prefer project-wide health counts when available)
+  const totalTasks = healthSummary?.total ?? tasks.length
+  const completedTasks =
+    healthSummary?.completed ?? tasks.filter((t) => t.status === 'COMPLETED').length
+  const inProgressTasks =
+    healthSummary?.inProgress ?? tasks.filter((t) => t.status === 'IN_PROGRESS').length
+  const blockedTasks =
+    healthSummary?.blocked ?? tasks.filter((t) => t.status === 'BLOCKED').length
+  const todoTasks =
+    healthSummary?.todo ?? tasks.filter((t) => t.status === 'TODO').length
   const completionPct = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0
 
   const isProjectActive = project.status === 'ACTIVE'
@@ -308,19 +323,17 @@ export function ProjectDetails({
                   key={tab.id}
                   type="button"
                   onClick={() => setTaskStatusFilter(tab.id)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors shrink-0 flex items-center gap-1.5 ${
-                    taskStatusFilter === tab.id
-                      ? 'bg-slate-900 text-white font-semibold'
-                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-                  }`}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors shrink-0 flex items-center gap-1.5 ${taskStatusFilter === tab.id
+                    ? 'bg-slate-900 text-white font-semibold'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                    }`}
                 >
                   <span>{tab.label}</span>
                   <span
-                    className={`text-[10px] font-mono rounded-full px-1.5 py-0.2 ${
-                      taskStatusFilter === tab.id
-                        ? 'bg-white/20 text-white'
-                        : 'bg-slate-100 text-slate-600'
-                    }`}
+                    className={`text-[10px] font-mono rounded-full px-1.5 py-0.2 ${taskStatusFilter === tab.id
+                      ? 'bg-white/20 text-white'
+                      : 'bg-slate-100 text-slate-600'
+                      }`}
                   >
                     {tab.count}
                   </span>
@@ -360,15 +373,15 @@ export function ProjectDetails({
                     : 'No tasks in this project match your active status or search filters.'
                 }
                 action={
-                  tasks.length === 0 ? (
+                  tasks.length === 0 && onCreateTask ? (
                     <Button
                       variant="secondary"
                       size="sm"
-                      onClick={() => navigate(ROUTES.TASKS)}
+                      onClick={onCreateTask}
                       className="text-xs"
                     >
                       <CheckSquare className="w-3.5 h-3.5 mr-1.5" />
-                      Create Task in Tasks Workspace
+                      Create Task
                     </Button>
                   ) : null
                 }

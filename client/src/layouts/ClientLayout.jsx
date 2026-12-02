@@ -40,12 +40,12 @@ export function ClientLayout() {
             className="flex items-center gap-2"
             title="SB Pvt. Ltd. Client Portal"
           >
-            <SBLogo size={28} />
+            <SBLogo size="sm" />
           </Link>
           <div className="h-5 w-px bg-slate-200 hidden sm:block" />
           <Badge
-            variant="outline"
-            className="bg-indigo-50/80 text-indigo-700 border-indigo-200 text-xs font-semibold px-2.5 py-0.5"
+            variant="primary"
+            className="text-xs font-semibold px-2.5 py-0.5"
           >
             <ShieldCheck className="w-3.5 h-3.5 mr-1" />
             Client Portal
@@ -53,13 +53,13 @@ export function ClientLayout() {
         </div>
 
         {/* Center / Navigation Links */}
-        <nav className="hidden md:flex items-center gap-6" aria-label="Client Portal Navigation">
+        <nav className="flex items-center gap-4 sm:gap-6" aria-label="Client Portal Navigation">
           <Link
             to={ROUTES.CLIENT_PROJECTS}
-            className="flex items-center gap-2 text-sm font-medium text-slate-700 hover:text-indigo-600 transition-colors"
+            className="flex items-center gap-1.5 sm:gap-2 text-xs sm:text-sm font-medium text-slate-700 hover:text-indigo-600 transition-colors"
           >
             <FolderKanban className="w-4 h-4 text-indigo-600" />
-            Approved Projects
+            <span>Approved Projects</span>
           </Link>
         </nav>
 

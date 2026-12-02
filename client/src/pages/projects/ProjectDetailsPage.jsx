@@ -1,12 +1,13 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { projectsApi } from '@/api/endpoints/projects'
 import { organizationsApi } from '@/api/endpoints/organizations'
 import { usersApi } from '@/api/endpoints/users'
 import { workstreamsApi } from '@/api/endpoints/workstreams'
 import { projectDocumentsApi } from '@/api/endpoints/projectDocuments'
-import { projectHealthApi } from '@/api/endpoints/projectHealth'
+import { projectHealthApi, normalizeProjectHealth } from '@/api/endpoints/projectHealth'
 import { tasksApi } from '@/api/endpoints/tasks'
+import { setBreadcrumbLabel } from '@/utils/breadcrumbLabels'
 import { useAuth } from '@/hooks/useAuth'
 import { ROLES } from '@/constants/roles'
 import { ROUTES } from '@/constants/routes'
@@ -63,11 +64,15 @@ export function ProjectDetailsPage() {
   const [documents, setDocuments] = useState([])
   const [projectHealth, setProjectHealth] = useState(null)
   const [tasks, setTasks] = useState([])
-  const [taskFilters, setTaskFilters] = useState({ page: 1, limit: 25 })
+  const [tasksTotalCount, setTasksTotalCount] = useState(0)
+  const [overviewTasks, setOverviewTasks] = useState([])
+  const [taskFilters, setTaskFilters] = useState({ page: 1, limit: 50 })
   const [organizations, setOrganizations] = useState([])
   const [availableUsers, setAvailableUsers] = useState([])
   const [isLoading, setIsLoading] = useState(true)
+  const [isTasksLoading, setIsTasksLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
+  const taskRequestIdRef = useRef(0)
   const [error, setError] = useState(null)
   const [feedback, setFeedback] = useState(null)
 
@@ -91,50 +96,103 @@ export function ProjectDetailsPage() {
     setTimeout(() => setFeedback(null), 4500)
   }
 
+  const hasActiveTaskFilters = Boolean(
+    taskFilters.search ||
+      taskFilters.status ||
+      taskFilters.priority ||
+      taskFilters.assignedTo ||
+      taskFilters.workstreamId ||
+      taskFilters.deadline ||
+      taskFilters.dueDateFrom ||
+      taskFilters.dueDateTo
+  )
+
   const loadProjectData = useCallback(async () => {
     if (!projectId) return
 
     try {
-      const [projRes, membersRes, wsRes, docsRes, healthRes, tasksRes] = await Promise.all([
+      const [projRes, membersRes, wsRes, docsRes, healthRes] = await Promise.all([
         projectsApi.getProjectById(projectId),
         projectsApi.getMembers(projectId).catch(() => ({ data: { projectMembers: [] } })),
         workstreamsApi.getProjectWorkstreams(projectId).catch(() => ({ data: { workstreams: [] } })),
         projectDocumentsApi.getProjectDocuments(projectId).catch(() => ({ data: { documents: [] } })),
         projectHealthApi.getProjectHealth(projectId).catch(() => ({ data: null })),
-        projectsApi.getProjectTasks(projectId, taskFilters).catch(() => ({ data: { tasks: [] } })),
       ])
 
       const projData = projRes?.data?.project || projRes?.project || null
       const memberList = membersRes?.data?.projectMembers || membersRes?.projectMembers || []
       const wsList = wsRes?.data?.workstreams || wsRes?.workstreams || []
       const docsList = docsRes?.data?.documents || docsRes?.documents || []
-      const healthData = healthRes?.data || healthRes || null
-      const taskList = tasksRes?.data?.tasks || tasksRes?.tasks || []
+      const healthData = normalizeProjectHealth(healthRes)
+
+      if (projData?.name) {
+        setBreadcrumbLabel(projectId, projData.name)
+      }
 
       setProject(projData)
       setMembers(memberList)
       setWorkstreams(wsList)
       setDocuments(docsList)
       setProjectHealth(healthData)
-      setTasks(Array.isArray(taskList) ? taskList : [])
       setError(null)
 
-      // Fetch orgs & users for management modals in background
-      if (isManagement) {
+      // Fetch orgs & users only for Admin modals in background
+      if (isAdmin) {
         organizationsApi
           .getOrganizations()
           .then((res) => setOrganizations(res?.data?.organizations || res?.organizations || []))
-          .catch(() => {})
+          .catch(() => { })
         usersApi
           .getUsers()
           .then((res) => setAvailableUsers(res?.data?.users || res?.users || []))
-          .catch(() => {})
+          .catch(() => { })
       }
     } catch (err) {
       console.error('Failed to load project details:', err)
       setError(err?.response?.data?.message || err?.message || 'Unable to retrieve project details.')
     }
-  }, [projectId, isManagement, taskFilters])
+  }, [projectId, isAdmin])
+
+  const loadProjectTasks = useCallback(async () => {
+    if (!projectId) return
+    const requestId = ++taskRequestIdRef.current
+    setIsTasksLoading(true)
+
+    try {
+      const tasksRes = await projectsApi
+        .getProjectTasks(projectId, taskFilters)
+        .catch(() => ({ data: { tasks: [] } }))
+
+      if (requestId !== taskRequestIdRef.current) return
+
+      const taskList = tasksRes?.data?.tasks || tasksRes?.tasks || []
+      const normalizedTasks = Array.isArray(taskList) ? taskList : []
+      const totalItems =
+        tasksRes?.data?.pagination?.totalItems ??
+        tasksRes?.pagination?.totalItems ??
+        normalizedTasks.length
+      setTasks(normalizedTasks)
+      setTasksTotalCount(totalItems)
+
+      if (!hasActiveTaskFilters && (taskFilters.page || 1) === 1) {
+        setOverviewTasks(normalizedTasks)
+      }
+    } finally {
+      if (requestId === taskRequestIdRef.current) {
+        setIsTasksLoading(false)
+      }
+    }
+  }, [projectId, taskFilters, hasActiveTaskFilters])
+
+  const refreshOverviewTasks = useCallback(async () => {
+    if (!projectId) return
+    if (!hasActiveTaskFilters) return
+    const res = await projectsApi
+      .getProjectTasks(projectId, { page: 1, limit: 50 })
+      .catch(() => ({ data: { tasks: [] } }))
+    const taskList = res?.data?.tasks || res?.tasks || []
+    setOverviewTasks(Array.isArray(taskList) ? taskList : [])
+  }, [projectId, hasActiveTaskFilters])
 
   useEffect(() => {
     let ignore = false
@@ -148,9 +206,13 @@ export function ProjectDetailsPage() {
     }
   }, [loadProjectData])
 
+  useEffect(() => {
+    loadProjectTasks()
+  }, [loadProjectTasks])
+
   const handleRefresh = async () => {
     setIsRefreshing(true)
-    await loadProjectData()
+    await Promise.all([loadProjectData(), loadProjectTasks(), refreshOverviewTasks()])
     setIsRefreshing(false)
   }
 
@@ -176,8 +238,8 @@ export function ProjectDetailsPage() {
       project.status === 'ACTIVE'
         ? 'ON_HOLD'
         : project.status === 'PLANNING'
-        ? 'ACTIVE'
-        : 'ACTIVE'
+          ? 'ACTIVE'
+          : 'ACTIVE'
 
     try {
       await projectsApi.updateProjectStatus(projectId, { status: nextStatus })
@@ -254,7 +316,7 @@ export function ProjectDetailsPage() {
       })
       showFeedback('Task created successfully.')
       setIsCreateTaskOpen(false)
-      await loadProjectData()
+      await Promise.all([loadProjectData(), loadProjectTasks(), refreshOverviewTasks()])
     } catch (err) {
       console.error('Create task error:', err)
       throw err
@@ -303,11 +365,10 @@ export function ProjectDetailsPage() {
       {/* Feedback Toast */}
       {feedback && (
         <div
-          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between gap-2.5 animate-in slide-in-from-top-2 duration-150 ${
-            feedback.type === 'error'
-              ? 'bg-rose-50 border-rose-200 text-rose-700'
-              : 'bg-emerald-50 border-emerald-200 text-emerald-800 font-medium'
-          }`}
+          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between gap-2.5 animate-in slide-in-from-top-2 duration-150 ${feedback.type === 'error'
+            ? 'bg-rose-50 border-rose-200 text-rose-700'
+            : 'bg-emerald-50 border-emerald-200 text-emerald-800 font-medium'
+            }`}
         >
           <div className="flex items-center gap-2">
             {feedback.type === 'error' ? (
@@ -350,28 +411,26 @@ export function ProjectDetailsPage() {
                 let countBadge = null
                 if (tab.id === 'workstreams') countBadge = workstreams.length
                 if (tab.id === 'documents') countBadge = documents.length
-                if (tab.id === 'tasks') countBadge = tasks.length
+                if (tab.id === 'tasks') countBadge = projectHealth?.tasks?.total ?? tasksTotalCount
 
                 return (
                   <button
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveTab(tab.id)}
-                    className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-                      isActive
-                        ? 'border-indigo-600 text-indigo-600 bg-white font-bold'
-                        : 'border-transparent text-slate-500 hover:text-slate-900 hover:border-slate-300'
-                    }`}
+                    className={`flex items-center gap-2 px-4 py-2.5 text-xs font-semibold border-b-2 transition-all cursor-pointer whitespace-nowrap ${isActive
+                      ? 'border-indigo-600 text-indigo-600 bg-white font-bold'
+                      : 'border-transparent text-slate-500 hover:text-slate-900 hover:border-slate-300'
+                      }`}
                   >
                     <Icon className={`w-4 h-4 ${isActive ? 'text-indigo-600' : 'text-slate-400'}`} />
                     <span>{tab.label}</span>
                     {countBadge !== null && (
                       <span
-                        className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-                          isActive
-                            ? 'bg-indigo-100 text-indigo-700'
-                            : 'bg-slate-100 text-slate-500'
-                        }`}
+                        className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${isActive
+                          ? 'bg-indigo-100 text-indigo-700'
+                          : 'bg-slate-100 text-slate-500'
+                          }`}
                       >
                         {countBadge}
                       </span>
@@ -387,11 +446,15 @@ export function ProjectDetailsPage() {
             <ProjectDetails
               project={project}
               members={members}
+              tasks={overviewTasks}
+              healthSummary={projectHealth?.tasks}
+              isLoadingTasks={isTasksLoading}
+              onCreateTask={!isViewer ? () => setIsCreateTaskOpen(true) : null}
               onEdit={isAdmin ? () => setIsEditOpen(true) : null}
               onChangeStatus={isAdmin ? () => setStatusModalOpen(true) : null}
-              onOpenAddMember={isManagement ? () => setIsAddMemberOpen(true) : null}
-              onUpdateMemberRole={isManagement ? handleUpdateMemberRole : null}
-              onRemoveMember={isManagement ? (m) => setRemoveMemberTarget(m) : null}
+              onOpenAddMember={isAdmin ? () => setIsAddMemberOpen(true) : null}
+              onUpdateMemberRole={isAdmin ? handleUpdateMemberRole : null}
+              onRemoveMember={isAdmin ? (m) => setRemoveMemberTarget(m) : null}
             />
           )}
 
@@ -418,7 +481,7 @@ export function ProjectDetailsPage() {
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                     <CheckSquare className="w-4 h-4 text-indigo-600" />
-                    Project Tasks ({tasks.length})
+                    Project Tasks ({tasksTotalCount})
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Tasks associated with this project and scoped to workstreams
@@ -444,6 +507,7 @@ export function ProjectDetailsPage() {
                 onChange={setTaskFilters}
                 members={members}
                 workstreams={workstreams}
+                isLoading={isTasksLoading}
               />
 
               {/* Task List */}
@@ -461,7 +525,7 @@ export function ProjectDetailsPage() {
                     <TaskCard
                       key={task.id}
                       task={task}
-                      onClick={() => navigate(ROUTES.TASK_DETAILS(task.id))}
+                      onView={() => navigate(ROUTES.TASK_DETAILS(task.id))}
                     />
                   ))}
                 </div>
@@ -489,6 +553,22 @@ export function ProjectDetailsPage() {
                   <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                     <Activity className="w-4 h-4 text-indigo-600" />
                     Project Operational Health
+                    {projectHealth?.trajectory && (
+                      <Badge
+                        variant={
+                          projectHealth.trajectory === 'ON_TRACK'
+                            ? 'success'
+                            : projectHealth.trajectory === 'CRITICAL'
+                              ? 'danger'
+                              : projectHealth.trajectory === 'NEEDS_ATTENTION'
+                                ? 'warning'
+                                : 'neutral'
+                        }
+                        size="sm"
+                      >
+                        {projectHealth.trajectory.replace(/_/g, ' ')}
+                      </Badge>
+                    )}
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Real-time trajectory, blocker resolution, and squad execution velocity
@@ -497,10 +577,10 @@ export function ProjectDetailsPage() {
                 <Button
                   variant="outline"
                   size="xs"
-                  onClick={() => navigate(ROUTES.PROJECT_HEALTH)}
+                  onClick={() => navigate(ROUTES.PROJECT_HEALTH_DETAILS(projectId))}
                   className="text-xs"
                 >
-                  View All Projects Health
+                  Open Full Health View
                 </Button>
               </div>
 
@@ -512,14 +592,14 @@ export function ProjectDetailsPage() {
                       <span className="text-xs font-semibold text-slate-500">Progress</span>
                       <div className="mt-1 flex items-baseline gap-2">
                         <span className="text-2xl font-bold text-slate-900">
-                          {projectHealth.progress}%
+                          {projectHealth.progress ?? 0}%
                         </span>
                         <span className="text-xs text-slate-400">completed</span>
                       </div>
                       <div className="w-full bg-slate-100 rounded-full h-1.5 mt-2.5 overflow-hidden">
                         <div
                           className="bg-indigo-600 h-1.5 rounded-full"
-                          style={{ width: `${projectHealth.progress}%` }}
+                          style={{ width: `${projectHealth.progress ?? 0}%` }}
                         />
                       </div>
                     </Card>
@@ -543,9 +623,8 @@ export function ProjectDetailsPage() {
                       <span className="text-xs font-semibold text-slate-500">Blocked Items</span>
                       <div className="mt-1 flex items-baseline gap-2">
                         <span
-                          className={`text-2xl font-bold ${
-                            (projectHealth.tasks?.blocked || 0) > 0 ? 'text-rose-600' : 'text-slate-900'
-                          }`}
+                          className={`text-2xl font-bold ${(projectHealth.tasks?.blocked || 0) > 0 ? 'text-rose-600' : 'text-slate-900'
+                            }`}
                         >
                           {projectHealth.tasks?.blocked || 0}
                         </span>
@@ -567,7 +646,7 @@ export function ProjectDetailsPage() {
                         <span className="text-xs text-slate-400">tasks</span>
                       </div>
                       <p className="text-[11px] text-slate-500 mt-2">
-                        Pending assignee or workstream allocation
+                        Tasks without an assigned owner
                       </p>
                     </Card>
                   </div>
@@ -610,7 +689,7 @@ export function ProjectDetailsPage() {
                       </div>
                       {(!projectHealth.unassignedTasks || projectHealth.unassignedTasks.length === 0) ? (
                         <p className="text-xs text-slate-400 py-4 text-center">
-                          All tasks have owners and workstreams assigned.
+                          All active tasks have assigned owners.
                         </p>
                       ) : (
                         <div className="divide-y divide-slate-100">
@@ -720,9 +799,8 @@ export function ProjectDetailsPage() {
           onClose={() => setRemoveMemberTarget(null)}
           onConfirm={handleRemoveMember}
           title="Remove Member from Project"
-          message={`Are you sure you want to remove ${
-            removeMemberTarget.user?.firstName || 'this member'
-          } from this project workspace?`}
+          message={`Are you sure you want to remove ${removeMemberTarget.user?.firstName || 'this member'
+            } from this project workspace?`}
           confirmText="Remove Member"
           tone="danger"
           isLoading={isActionLoading}

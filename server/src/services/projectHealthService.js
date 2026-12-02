@@ -186,13 +186,21 @@ const getProjectHealth = async ({ organizationId, projectId, user }) => {
     limit: 10,
   });
 
-  const deliverableCount = await ProjectDocument.count({
-    where: {
-      projectId,
-      organizationId,
-      category: "DELIVERABLE",
-    },
-  });
+  const [deliverableCount, totalDocuments] = await Promise.all([
+    ProjectDocument.count({
+      where: {
+        projectId,
+        organizationId,
+        category: "DELIVERABLE",
+      },
+    }),
+    ProjectDocument.count({
+      where: {
+        projectId,
+        organizationId,
+      },
+    }),
+  ]);
 
   // 4. Submissions
   const recentSubmissions = await TaskSubmission.findAll({
@@ -274,7 +282,7 @@ const getProjectHealth = async ({ organizationId, projectId, user }) => {
       completedWorkstreams: completedWorkstreamsCount,
       totalWorkstreams: workstreams.length,
       deliverableCount,
-      totalDocuments: recentDocuments.length,
+      totalDocuments,
       totalSubmissions,
       highUrgentCount,
       overallProgress,

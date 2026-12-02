@@ -89,8 +89,23 @@ const createTaskComment = async ({
   projectId,
   taskId,
   userId,
+  userRole = null,
   content,
 }) => {
+  let resolvedRole = userRole;
+  if (!resolvedRole) {
+    const commenter = await User.findByPk(userId, { attributes: ["id", "role"] });
+    resolvedRole = commenter?.role || null;
+  }
+
+  if (resolvedRole === "VIEWER") {
+    throw createServiceError(
+      "Viewer users do not have permission to comment on tasks.",
+      403,
+      "COMMENT_CREATE_FORBIDDEN"
+    );
+  }
+
   const task = await getTaskContext({
     organizationId,
     projectId,

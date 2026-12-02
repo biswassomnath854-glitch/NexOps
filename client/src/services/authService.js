@@ -2,6 +2,8 @@ import { authApi } from '@/api/endpoints/auth'
 import { API_CONFIG } from '@/constants/api'
 import { storage } from '@/utils/storage'
 
+let explicitLogoutAt = 0
+
 export const authService = {
   getStoredToken() {
     return storage.get(API_CONFIG.TOKEN_STORAGE_KEY)
@@ -38,6 +40,7 @@ export const authService = {
   },
 
   async login(credentials) {
+    explicitLogoutAt = 0
     const response = await authApi.login(credentials)
     const data = response.data || response
     const accessToken = data.accessToken || data.token
@@ -81,7 +84,12 @@ export const authService = {
     return { user, accessToken: newAccessToken, refreshToken: newRefreshToken }
   },
 
+  wasRecentlyLoggedOut() {
+    return Date.now() - explicitLogoutAt < 3000
+  },
+
   async logout() {
+    explicitLogoutAt = Date.now()
     const refreshToken = this.getStoredRefreshToken()
     try {
       if (refreshToken) {

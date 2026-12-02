@@ -125,7 +125,7 @@ export function ClientFeedbackModal({
               </p>
               <p>
                 Please specify the revisions, corrections, or adjustments required by your team.
-                The SB Pvt. Ltd. project team will be notified to review and address your notes.
+                Your feedback is recorded immediately in the project portal for the SB Pvt. Ltd. delivery team to review and address.
               </p>
             </div>
           </div>

@@ -171,7 +171,7 @@ export function ClientAuditViewer({ projectId, projectName = null }) {
           <div>
             <CardTitle className="text-sm font-bold text-slate-900 flex items-center gap-2">
               Client Portal Activity Audit Log
-              <Badge variant="outline" className="text-[10px] font-mono text-slate-600 font-normal">
+              <Badge variant="neutral" className="text-[10px] font-mono text-slate-600 font-normal">
                 {pagination.total} records
               </Badge>
             </CardTitle>
@@ -342,7 +342,7 @@ export function ClientAuditViewer({ projectId, projectName = null }) {
                       {/* Action Badge */}
                       <td className="py-3 px-4 whitespace-nowrap">
                         <Badge
-                          variant="outline"
+                          variant="neutral"
                           className={`${actionCfg.color} text-[10px] font-semibold flex items-center gap-1 w-fit`}
                         >
                           <ActionIcon className="w-3 h-3 shrink-0" />

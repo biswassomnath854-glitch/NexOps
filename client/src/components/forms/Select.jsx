@@ -7,7 +7,7 @@ export const Select = forwardRef(
     {
       label,
       options = [],
-      placeholder = 'Select an option',
+      placeholder,
       error,
       helperText,
       className,
@@ -21,6 +21,15 @@ export const Select = forwardRef(
   ) => {
     const generatedId = useId()
     const selectId = id || generatedId
+    const hasEmptyOption =
+      options.length > 0 && options.some((opt) => String(opt.value) === '')
+    const resolvedPlaceholder =
+      placeholder !== undefined
+        ? placeholder
+        : options.length > 0 && !hasEmptyOption
+        ? 'Select an option'
+        : ''
+    const showPlaceholder = Boolean(resolvedPlaceholder) && !hasEmptyOption
 
     return (
       <div className="w-full text-left space-y-1.5">
@@ -52,9 +61,9 @@ export const Select = forwardRef(
             )}
             {...props}
           >
-            {placeholder && (
+            {showPlaceholder && (
               <option value="" disabled>
-                {placeholder}
+                {resolvedPlaceholder}
               </option>
             )}
             {options.length > 0

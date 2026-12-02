@@ -1,6 +1,6 @@
 const crypto = require("crypto");
 
-const { User, RefreshToken, Organization } = require("../models");
+const { User, RefreshToken, Organization, Department, OrganizationJoinRequest } = require("../models");
 const { hashPassword, comparePassword } = require("../utils/password");
 const {
   generateAccessToken,
@@ -8,6 +8,25 @@ const {
   verifyRefreshToken,
 } = require("../utils/jwt");
 const { sanitizeUser } = require("../utils/user");
+
+const USER_PROFILE_INCLUDES = [
+  {
+    model: Organization,
+    as: "organization",
+    attributes: ["id", "name", "slug", "industry", "status"],
+  },
+  {
+    model: Department,
+    as: "department",
+    attributes: ["id", "name", "code", "status"],
+  },
+];
+
+const loadUserWithProfile = async (userId) => {
+  return User.findByPk(userId, {
+    include: USER_PROFILE_INCLUDES,
+  });
+};
 
 const REFRESH_TOKEN_EXPIRES_IN_DAYS = 7;
 
@@ -93,24 +112,38 @@ const register = async ({
 
   let finalOrgId = organizationId;
 
-  // Auto-create or link organization if organizationName is provided
-  if (!finalOrgId && organizationName && organizationName.trim()) {
-    const trimmedOrgName = organizationName.trim();
+  // Auto-create or link organization if organizationName is provided,
+  // or provision a personal workspace so newly registered users never lack organizationId.
+  if (!finalOrgId) {
+    const trimmedOrgName =
+      organizationName && organizationName.trim()
+        ? organizationName.trim()
+        : `${firstName} ${lastName} Workspace`.trim();
     const baseSlug = trimmedOrgName
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/(^-|-$)+/g, "");
-    const slug = baseSlug || `org-${Date.now()}`;
 
-    let org = await Organization.findOne({ where: { slug } });
-    if (!org) {
-      org = await Organization.create({
+    if (organizationName && organizationName.trim()) {
+      const slug = baseSlug || `org-${Date.now()}`;
+      let org = await Organization.findOne({ where: { slug } });
+      if (!org) {
+        org = await Organization.create({
+          name: trimmedOrgName,
+          slug,
+          status: "ACTIVE",
+        });
+      }
+      finalOrgId = org.id;
+    } else {
+      const uniqueSlug = `${baseSlug || "workspace"}-${crypto.randomBytes(4).toString("hex")}`;
+      const org = await Organization.create({
         name: trimmedOrgName,
-        slug,
+        slug: uniqueSlug,
         status: "ACTIVE",
       });
+      finalOrgId = org.id;
     }
-    finalOrgId = org.id;
   }
 
   // Public registration always assigns standard EMPLOYEE role.
@@ -127,9 +160,10 @@ const register = async ({
   });
 
   const tokens = await createAuthenticationTokens(user);
+  const hydratedUser = (await loadUserWithProfile(user.id)) || user;
 
   return {
-    user: sanitizeUser(user),
+    user: sanitizeUser(hydratedUser),
     ...tokens,
   };
 };
@@ -139,6 +173,7 @@ const login = async ({ email, password }) => {
     where: {
       email,
     },
+    include: USER_PROFILE_INCLUDES,
   });
 
   if (!user) {
@@ -163,6 +198,29 @@ const login = async ({ email, password }) => {
   }
 
   if (user.status !== "ACTIVE") {
+    const latestJoinRequest = await OrganizationJoinRequest.findOne({
+      where: { userId: user.id },
+      order: [["createdAt", "DESC"]],
+    });
+
+    if (latestJoinRequest?.status === "PENDING") {
+      const error = new Error(
+        "Your registration is pending administrator confirmation."
+      );
+      error.statusCode = 403;
+      error.code = "ACCOUNT_PENDING_APPROVAL";
+      throw error;
+    }
+
+    if (latestJoinRequest?.status === "REJECTED" && !user.organizationId) {
+      const error = new Error(
+        "Your organization join request was declined by an administrator."
+      );
+      error.statusCode = 403;
+      error.code = "ACCOUNT_REQUEST_REJECTED";
+      throw error;
+    }
+
     const error = new Error("Your account is not active.");
     error.statusCode = 403;
     error.code = "ACCOUNT_NOT_ACTIVE";
@@ -251,7 +309,7 @@ const refresh = async (refreshToken) => {
     throw error;
   }
 
-  const user = await User.findByPk(decoded.id);
+  const user = await loadUserWithProfile(decoded.id);
 
   if (!user) {
     const error = new Error(

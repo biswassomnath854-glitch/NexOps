@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { taskSubmissionsApi } from '@/api/endpoints/taskSubmissions'
 import { tasksApi } from '@/api/endpoints/tasks'
 import { Badge } from '@/components/ui/Badge'
@@ -13,10 +13,16 @@ import {
   CheckCircle,
   AlertCircle,
   Clock,
-  MessageSquare,
 } from 'lucide-react'
 
-export function TaskSubmissionList({ taskId, isManagement = false, isViewer = false, onSubmissionsChange }) {
+export function TaskSubmissionList({
+  taskId,
+  isManagement = false,
+  isViewer = false,
+  refreshKey = 0,
+  onSubmissionsChange,
+  onReviewComplete,
+}) {
   const [submissions, setSubmissions] = useState([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -28,6 +34,11 @@ export function TaskSubmissionList({ taskId, isManagement = false, isViewer = fa
   })
   const [reviewNote, setReviewNote] = useState('')
   const [reviewError, setReviewError] = useState(null)
+  const onSubmissionsChangeRef = useRef(onSubmissionsChange)
+
+  useEffect(() => {
+    onSubmissionsChangeRef.current = onSubmissionsChange
+  }, [onSubmissionsChange])
 
   const loadSubmissions = useCallback(async () => {
     if (!taskId) return
@@ -37,18 +48,18 @@ export function TaskSubmissionList({ taskId, isManagement = false, isViewer = fa
       const res = await taskSubmissionsApi.getTaskSubmissions(taskId)
       const items = res?.data?.submissions || res?.submissions || []
       setSubmissions(items)
-      if (onSubmissionsChange) onSubmissionsChange(items)
+      if (onSubmissionsChangeRef.current) onSubmissionsChangeRef.current(items)
     } catch (err) {
       console.error('Failed to load submissions:', err)
       setError(err?.response?.data?.message || err?.message || 'Failed to load task submissions.')
     } finally {
       setIsLoading(false)
     }
-  }, [taskId, onSubmissionsChange])
+  }, [taskId])
 
   useEffect(() => {
     loadSubmissions()
-  }, [loadSubmissions])
+  }, [loadSubmissions, refreshKey])
 
   const openReviewModal = (submissionId, status) => {
     setReviewModal({ isOpen: true, submissionId, status })
@@ -69,6 +80,7 @@ export function TaskSubmissionList({ taskId, isManagement = false, isViewer = fa
       setReviewModal({ isOpen: false, submissionId: null, status: null })
       setReviewNote('')
       await loadSubmissions()
+      await onReviewComplete?.()
     } catch (err) {
       console.error('Review error:', err)
       setReviewError(err?.response?.data?.message || err?.message || 'Failed to submit review.')
@@ -116,6 +128,7 @@ export function TaskSubmissionList({ taskId, isManagement = false, isViewer = fa
         const submissionNumber = submissions.length - index
         const isApproved = sub.status === 'APPROVED'
         const isRevisionRequired = sub.status === 'REVISION_REQUIRED'
+        const isReviewed = isApproved || isRevisionRequired
 
         return (
           <div
@@ -239,7 +252,14 @@ export function TaskSubmissionList({ taskId, isManagement = false, isViewer = fa
                 <Button
                   variant="outline"
                   size="xs"
-                  disabled={actionLoadingId === sub.id}
+                  disabled={actionLoadingId === sub.id || isReviewed}
+                  title={
+                    isApproved
+                      ? 'Submission has already been approved.'
+                      : isRevisionRequired
+                      ? 'Revision has already been requested for this submission.'
+                      : undefined
+                  }
                   onClick={() => openReviewModal(sub.id, 'REVISION_REQUIRED')}
                   leftIcon={AlertCircle}
                   className="text-xs text-amber-700 hover:bg-amber-50 cursor-pointer"
@@ -249,7 +269,14 @@ export function TaskSubmissionList({ taskId, isManagement = false, isViewer = fa
                 <Button
                   variant="primary"
                   size="xs"
-                  disabled={actionLoadingId === sub.id}
+                  disabled={actionLoadingId === sub.id || isReviewed}
+                  title={
+                    isApproved
+                      ? 'Submission has already been approved.'
+                      : isRevisionRequired
+                      ? 'Revision requested — awaiting a new work submission.'
+                      : undefined
+                  }
                   onClick={() => openReviewModal(sub.id, 'APPROVED')}
                   leftIcon={CheckCircle}
                   className="text-xs cursor-pointer"
@@ -273,7 +300,7 @@ export function TaskSubmissionList({ taskId, isManagement = false, isViewer = fa
             ? 'Approve Work Submission'
             : 'Request Work Revision'
         }
-        maxWidth="sm"
+        size="sm"
       >
         <form onSubmit={handleReviewSubmit} className="space-y-4">
           {reviewError && (
@@ -318,10 +345,14 @@ export function TaskSubmissionList({ taskId, isManagement = false, isViewer = fa
             </Button>
             <Button
               type="submit"
-              variant={reviewModal.status === 'APPROVED' ? 'primary' : 'warning'}
+              variant={reviewModal.status === 'APPROVED' ? 'primary' : 'secondary'}
               size="xs"
               isLoading={Boolean(actionLoadingId)}
-              className="text-xs font-semibold"
+              className={
+                reviewModal.status === 'APPROVED'
+                  ? 'text-xs font-semibold'
+                  : 'text-xs font-semibold bg-amber-600 text-white border-amber-600 hover:bg-amber-700 hover:text-white'
+              }
             >
               {reviewModal.status === 'APPROVED' ? 'Confirm Approval' : 'Send Revision Request'}
             </Button>

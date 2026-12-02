@@ -14,11 +14,6 @@ export function NotificationPreferencesPage() {
       <PageHeader
         title="Notification Preferences"
         description="Configure which workspace events trigger automated notifications for your account."
-        breadcrumbs={[
-          { label: 'Home', href: ROUTES.DASHBOARD },
-          { label: 'Notifications', href: ROUTES.NOTIFICATIONS },
-          { label: 'Preferences' },
-        ]}
         actions={
           <Link to={ROUTES.NOTIFICATIONS}>
             <Button

@@ -79,11 +79,28 @@ const ACTION_CONFIG = {
 export function ActivityItem({ activity, isLast = false }) {
   if (!activity) return null
 
-  const config = ACTION_CONFIG[activity.action] || {
-    label: activity.action.replace(/_/g, ' ').toLowerCase(),
-    Icon: Clock,
-    color: 'text-slate-600 bg-slate-50 border-slate-200',
-  }
+  const metadataEventLabel =
+    activity.metadata?.event === 'WORK_SUBMITTED'
+      ? 'submitted work deliverables'
+      : activity.metadata?.event === 'SUBMISSION_REVIEWED'
+        ? activity.metadata?.status === 'APPROVED'
+          ? 'approved deliverable submission'
+          : 'requested deliverable revision'
+        : null
+
+  const config = metadataEventLabel
+    ? {
+      ...(ACTION_CONFIG[activity.action] || {
+        Icon: Clock,
+        color: 'text-indigo-600 bg-indigo-50 border-indigo-200',
+      }),
+      label: metadataEventLabel,
+    }
+    : ACTION_CONFIG[activity.action] || {
+      label: activity.action.replace(/_/g, ' ').toLowerCase(),
+      Icon: Clock,
+      color: 'text-slate-600 bg-slate-50 border-slate-200',
+    }
   const Icon = config.Icon
 
   const userName = activity.user

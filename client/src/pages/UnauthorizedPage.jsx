@@ -5,11 +5,17 @@ import { Card, CardContent } from '@/components/ui/Card'
 import { SBLogo } from '@/components/common/SBLogo'
 import { useAuth } from '@/hooks/useAuth'
 import { ROUTES } from '@/constants/routes'
+import { ROLES, USER_STATUS } from '@/constants/roles'
 import { formatRole } from '@/utils/formatters'
 
 export function UnauthorizedPage() {
   const { user, logout } = useAuth()
   const navigate = useNavigate()
+
+  const isClient = user?.role === ROLES.CLIENT
+  const isInactive = Boolean(user?.status && user.status !== USER_STATUS.ACTIVE)
+  const fallbackRoute = isClient ? ROUTES.CLIENT_PROJECTS : ROUTES.DASHBOARD
+  const fallbackLabel = isClient ? 'Back to Client Portal' : 'Back to Dashboard'
 
   const handleSignOut = async () => {
     await logout()
@@ -20,7 +26,11 @@ export function UnauthorizedPage() {
     <div className="min-h-[70vh] flex items-center justify-center p-4">
       <Card className="max-w-lg w-full text-center border-rose-200/60 shadow-lg">
         <CardContent className="p-8 sm:p-10 flex flex-col items-center">
-          <Link to={ROUTES.HOME} className="mb-6 inline-block" title="SB Pvt. Ltd.">
+          <Link
+            to={user && !isInactive ? fallbackRoute : ROUTES.HOME}
+            className="mb-6 inline-block"
+            title="SB Pvt. Ltd."
+          >
             <SBLogo size="md" />
           </Link>
 
@@ -69,16 +79,18 @@ export function UnauthorizedPage() {
           )}
 
           <div className="flex flex-col sm:flex-row items-center gap-3 w-full">
+            {!isInactive && (
+              <Button
+                variant="primary"
+                fullWidth
+                leftIcon={ArrowLeft}
+                onClick={() => navigate(user ? fallbackRoute : ROUTES.LOGIN)}
+              >
+                {user ? fallbackLabel : 'Back to Sign In'}
+              </Button>
+            )}
             <Button
-              variant="primary"
-              fullWidth
-              leftIcon={ArrowLeft}
-              onClick={() => navigate(ROUTES.DASHBOARD)}
-            >
-              Back to Dashboard
-            </Button>
-            <Button
-              variant="secondary"
+              variant={isInactive ? 'primary' : 'secondary'}
               fullWidth
               leftIcon={LogOut}
               onClick={handleSignOut}

@@ -91,10 +91,11 @@ const downloadProjectDocument = async (req, res, next) => {
         user: req.user,
       });
 
+    const asciiFallback = (originalName || "document").replace(/["\\\r\n]/g, "");
     res.setHeader("Content-Type", mimeType);
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="${encodeURIComponent(originalName)}"`
+      `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(originalName || "document")}`
     );
 
     return res.sendFile(filePath, (error) => {

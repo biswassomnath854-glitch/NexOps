@@ -13,7 +13,11 @@ const {
 const {
   validateRegister,
   validateLogin,
+  validateJoinRequest,
 } = require("../validators/authValidator");
+const {
+  validateUuidParam,
+} = require("../validators/userValidator");
 const {
   validateAcceptInvitation,
 } = require("../validators/clientInvitationValidator");
@@ -51,6 +55,31 @@ router.post(
   registerRateLimiter,
   validateRequest(validateRegister),
   authController.register
+);
+
+router.post(
+  "/join-request",
+  registerRateLimiter,
+  validateRequest(validateJoinRequest),
+  authController.submitJoinRequest
+);
+
+router.get(
+  "/join-request-status/:requestId",
+  invitationRateLimiter,
+  (req, res, next) => {
+    const { error, value } = validateUuidParam(req.params.requestId);
+    if (error) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid request ID.",
+        code: "INVALID_REQUEST_ID",
+      });
+    }
+    req.params.requestId = value;
+    next();
+  },
+  authController.getJoinRequestStatus
 );
 
 router.post(

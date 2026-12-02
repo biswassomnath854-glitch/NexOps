@@ -8,8 +8,10 @@ import {
   SlidersHorizontal,
   RotateCcw,
   Calendar,
+  UserCheck,
 } from 'lucide-react'
 import { useDebounce } from '@/hooks/useDebounce'
+import { useAuth } from '@/hooks/useAuth'
 
 const TASK_STATUS_OPTIONS = [
   { value: 'TODO', label: 'To Do' },
@@ -138,6 +140,10 @@ export function TaskFilters({
   workstreams = [],
   isLoading = false,
 }) {
+  const { user: currentUser } = useAuth()
+  const isMyTasksActive = Boolean(currentUser?.id && filters.assignedTo === currentUser.id)
+  const canUseMyTasks = Boolean(currentUser?.id && currentUser.role !== 'VIEWER')
+
   const [search, setSearch] = useState(filters.search || '')
   const [showAdvancedDate, setShowAdvancedDate] = useState(
     Boolean(filters.dueDateFrom || filters.dueDateTo)
@@ -162,6 +168,15 @@ export function TaskFilters({
 
   const handleAssigneeChange = (e) => {
     onChange({ ...filters, assignedTo: e.target.value || undefined, page: 1 })
+  }
+
+  const handleToggleMyTasks = () => {
+    if (!currentUser?.id) return
+    onChange({
+      ...filters,
+      assignedTo: isMyTasksActive ? undefined : currentUser.id,
+      page: 1,
+    })
   }
 
   const handleWorkstreamChange = (e) => {
@@ -266,6 +281,22 @@ export function TaskFilters({
 
         {/* Desktop Filter Controls */}
         <div className="hidden sm:flex items-center gap-2 flex-wrap">
+          {canUseMyTasks && (
+            <button
+              type="button"
+              onClick={handleToggleMyTasks}
+              disabled={isLoading}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-all cursor-pointer ${
+                isMyTasksActive
+                  ? 'bg-[#635BFF] border-[#635BFF] text-white font-semibold shadow-2xs'
+                  : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+              }`}
+            >
+              <UserCheck className="w-3.5 h-3.5" />
+              <span>My Tasks</span>
+            </button>
+          )}
+
           {/* Status Multi-Select */}
           <FilterDropdown
             label="Status"
@@ -389,6 +420,24 @@ export function TaskFilters({
           </div>
 
           <div className="space-y-2">
+            {canUseMyTasks && (
+              <div>
+                <button
+                  type="button"
+                  onClick={handleToggleMyTasks}
+                  disabled={isLoading}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-all cursor-pointer ${
+                    isMyTasksActive
+                      ? 'bg-[#635BFF] border-[#635BFF] text-white font-semibold'
+                      : 'bg-white border-slate-200 text-slate-700'
+                  }`}
+                >
+                  <UserCheck className="w-3.5 h-3.5" />
+                  <span>My Tasks</span>
+                </button>
+              </div>
+            )}
+
             <div>
               <label className="block text-[11px] font-semibold text-slate-500 mb-1">Status</label>
               <div className="flex flex-wrap gap-1.5">

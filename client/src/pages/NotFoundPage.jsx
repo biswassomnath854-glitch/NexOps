@@ -2,12 +2,36 @@ import { Link } from 'react-router-dom'
 import { FileQuestion, ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { SBLogo } from '@/components/common/SBLogo'
+import { useAuth } from '@/hooks/useAuth'
 import { ROUTES } from '@/constants/routes'
+import { ROLES, USER_STATUS } from '@/constants/roles'
 
 export function NotFoundPage() {
+  const { user, isAuthenticated } = useAuth()
+  const isClient = user?.role === ROLES.CLIENT
+  const isInactive = isAuthenticated && user?.status && user.status !== USER_STATUS.ACTIVE
+  const homeRoute = !isAuthenticated
+    ? ROUTES.LOGIN
+    : isInactive
+      ? ROUTES.UNAUTHORIZED
+      : isClient
+        ? ROUTES.CLIENT_PROJECTS
+        : ROUTES.DASHBOARD
+  const homeLabel = !isAuthenticated
+    ? 'Return to Sign In'
+    : isInactive
+      ? 'View Account Status'
+      : isClient
+        ? 'Return to Client Portal'
+        : 'Return to Workspace Dashboard'
+
   return (
     <div className="min-h-[70vh] flex flex-col items-center justify-center p-6 text-center">
-      <Link to={ROUTES.HOME} className="mb-6 inline-block" title="SB Pvt. Ltd.">
+      <Link
+        to={isAuthenticated && !isInactive ? homeRoute : ROUTES.HOME}
+        className="mb-6 inline-block"
+        title="SB Pvt. Ltd."
+      >
         <SBLogo size="md" />
       </Link>
 
@@ -27,9 +51,9 @@ export function NotFoundPage() {
         organization realm.
       </p>
 
-      <Link to={ROUTES.DASHBOARD}>
+      <Link to={homeRoute}>
         <Button variant="primary" size="md" leftIcon={ArrowLeft}>
-          Return to Workspace Dashboard
+          {homeLabel}
         </Button>
       </Link>
     </div>

@@ -3,6 +3,8 @@ import { Modal } from '@/components/ui/Modal'
 import { Button } from '@/components/ui/Button'
 import { TaskStatusBadge } from './TaskStatusBadge'
 import { AlertCircle } from 'lucide-react'
+import { useAuth } from '@/hooks/useAuth'
+import { MANAGEMENT_ROLES } from '@/constants/navigation'
 
 /**
  * Status transition map — mirrors backend taskService.js.
@@ -36,13 +38,18 @@ export function TaskStatusChangeModal({
   onSubmit,
   isLoading = false,
 }) {
+  const { user } = useAuth()
+  const isManagement = MANAGEMENT_ROLES.includes(user?.role)
   const [selectedStatus, setSelectedStatus] = useState('')
   const [serverError, setServerError] = useState(null)
 
   if (!isOpen || !task) return null
 
   const currentStatus = task.status
-  const allowedNext = ALLOWED_TRANSITIONS[currentStatus] || []
+  const rawAllowedNext = ALLOWED_TRANSITIONS[currentStatus] || []
+  const allowedNext = isManagement
+    ? rawAllowedNext
+    : rawAllowedNext.filter((status) => status !== 'COMPLETED' && status !== 'CANCELLED')
 
   const handleSubmit = async () => {
     if (!selectedStatus || isLoading) return

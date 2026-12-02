@@ -7,6 +7,7 @@ const createTaskComment = async (req, res, next) => {
       projectId: req.task.projectId,
       taskId: req.params.taskId,
       userId: req.user.id,
+      userRole: req.user.role,
       content: req.body.content,
     });
 

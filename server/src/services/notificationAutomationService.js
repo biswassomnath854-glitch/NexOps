@@ -2,6 +2,7 @@ const { Op } = require("sequelize");
 
 const {
   Task,
+  User,
 } = require("../models");
 
 const notificationService = require("./notificationService");
@@ -123,18 +124,27 @@ const createAutomationNotificationsForTask = async ({
   message,
   metadata,
 }) => {
-  const recipientIds =
+  const candidateIds =
     getTaskNotificationRecipientIds(task);
 
-  if (recipientIds.length === 0) {
+  if (candidateIds.length === 0) {
     return {
       created: 0,
       skipped: 0,
     };
   }
 
+  const eligibleUsers = await User.findAll({
+    where: {
+      id: { [Op.in]: candidateIds },
+      role: { [Op.ne]: "CLIENT" },
+    },
+    attributes: ["id"],
+  });
+  const recipientIds = eligibleUsers.map((u) => String(u.id));
+
   let created = 0;
-  let skipped = 0;
+  let skipped = candidateIds.length - recipientIds.length;
 
   for (const recipientId of recipientIds) {
     const alreadyExists =
@@ -149,18 +159,29 @@ const createAutomationNotificationsForTask = async ({
       continue;
     }
 
-    const notifications =
-      await notificationService.createTaskNotifications({
-        task,
-        actorId: null,
-        recipientIds: [recipientId],
-        type,
-        title,
-        message,
-        metadata,
-      });
+    try {
+      const notifications =
+        await notificationService.createTaskNotifications({
+          task,
+          actorId: null,
+          recipientIds: [recipientId],
+          type,
+          title,
+          message,
+          metadata,
+        });
 
-    created += notifications.length;
+      created += notifications.length;
+    } catch (error) {
+      if (
+        error?.code === "CLIENT_NOTIFICATION_TARGET_FORBIDDEN" ||
+        error?.code === "RECIPIENT_NOT_FOUND"
+      ) {
+        skipped += 1;
+        continue;
+      }
+      throw error;
+    }
   }
 
   return {

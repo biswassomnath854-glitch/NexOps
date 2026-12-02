@@ -28,8 +28,13 @@ const generateToken = () => {
   return crypto.randomBytes(32).toString("hex");
 };
 
-const buildInvitationLink = (token) => {
-  const baseUrl = (CLIENT_URL || process.env.CLIENT_URL || "http://localhost:5173").replace(/\/$/, "");
+const buildInvitationLink = (token, clientOrigin = null) => {
+  const baseUrl = (
+    clientOrigin ||
+    CLIENT_URL ||
+    process.env.CLIENT_URL ||
+    "http://localhost:5173"
+  ).replace(/\/$/, "");
   return `${baseUrl}/invite/accept?token=${encodeURIComponent(token)}`;
 };
 
@@ -47,7 +52,7 @@ const createInvitation = async (data, currentUser) => {
     );
   }
 
-  const { email, projectId } = data;
+  const { email, projectId, clientOrigin } = data;
   if (!email || !email.trim()) {
     throw createServiceError("Client email is required.", 400, "EMAIL_REQUIRED");
   }
@@ -103,66 +108,7 @@ const createInvitation = async (data, currentUser) => {
     }
   }
 
-  // Check for existing pending invitation for same organization and email
-  const existingPending = await ClientInvitation.findOne({
-    where: {
-      organizationId,
-      email: normalizedEmail,
-      status: "PENDING",
-    },
-  });
-
-  if (existingPending) {
-    // If expired, lazily mark as EXPIRED and permit creating a new one
-    if (new Date() > new Date(existingPending.expiresAt)) {
-      existingPending.status = "EXPIRED";
-      await existingPending.save();
-    } else {
-      // Re-issue a fresh token and invitation link for this pending invitation
-      const rawToken = generateToken();
-      const tokenHash = hashToken(rawToken);
-      const expiresAt = new Date(Date.now() + CLIENT_INVITATION_TTL_HOURS * 60 * 60 * 1000);
-
-      existingPending.tokenHash = tokenHash;
-      existingPending.expiresAt = expiresAt;
-      existingPending.invitedBy = currentUser.id;
-      if (projectId !== undefined) {
-        existingPending.projectId = projectId || null;
-      }
-      await existingPending.save();
-
-      const updatedInvitation = await ClientInvitation.findByPk(existingPending.id, {
-        include: [
-          {
-            model: Organization,
-            as: "organization",
-            attributes: ["id", "name"],
-          },
-          {
-            model: Project,
-            as: "project",
-            attributes: ["id", "name"],
-          },
-          {
-            model: User,
-            as: "inviter",
-            attributes: ["id", "firstName", "lastName", "email"],
-          },
-        ],
-      });
-
-      const invitationLink = buildInvitationLink(rawToken);
-
-      return {
-        invitation: updatedInvitation,
-        invitationLink,
-        expiresAt,
-        isReissued: true,
-      };
-    }
-  }
-
-  // Check if an existing internal user exists with this email
+  // Check existing user first so role conflicts / existing active project access fail cleanly
   const existingUser = await User.findOne({
     where: {
       email: normalizedEmail,
@@ -205,6 +151,63 @@ const createInvitation = async (data, currentUser) => {
     }
   }
 
+  // Check for existing pending invitation for same organization, email, and project scope
+  const existingPending = await ClientInvitation.findOne({
+    where: {
+      organizationId,
+      email: normalizedEmail,
+      projectId: projectId || null,
+      status: "PENDING",
+    },
+  });
+
+  if (existingPending) {
+    // If expired, lazily mark as EXPIRED and permit creating a new one
+    if (new Date() > new Date(existingPending.expiresAt)) {
+      existingPending.status = "EXPIRED";
+      await existingPending.save();
+    } else {
+      // Re-issue a fresh token and invitation link for this pending invitation
+      const rawToken = generateToken();
+      const tokenHash = hashToken(rawToken);
+      const expiresAt = new Date(Date.now() + CLIENT_INVITATION_TTL_HOURS * 60 * 60 * 1000);
+
+      existingPending.tokenHash = tokenHash;
+      existingPending.expiresAt = expiresAt;
+      existingPending.invitedBy = currentUser.id;
+      await existingPending.save();
+
+      const updatedInvitation = await ClientInvitation.findByPk(existingPending.id, {
+        include: [
+          {
+            model: Organization,
+            as: "organization",
+            attributes: ["id", "name"],
+          },
+          {
+            model: Project,
+            as: "project",
+            attributes: ["id", "name"],
+          },
+          {
+            model: User,
+            as: "inviter",
+            attributes: ["id", "firstName", "lastName", "email"],
+          },
+        ],
+      });
+
+      const invitationLink = buildInvitationLink(rawToken, clientOrigin);
+
+      return {
+        invitation: updatedInvitation,
+        invitationLink,
+        expiresAt,
+        isReissued: true,
+      };
+    }
+  }
+
   // Generate secure token and hash
   const rawToken = generateToken();
   const tokenHash = hashToken(rawToken);
@@ -240,7 +243,7 @@ const createInvitation = async (data, currentUser) => {
     ],
   });
 
-  const invitationLink = buildInvitationLink(rawToken);
+  const invitationLink = buildInvitationLink(rawToken, clientOrigin);
 
   return {
     invitation: createdInvitation,
@@ -441,7 +444,7 @@ const revokeInvitation = async (invitationId, currentUser) => {
 /**
  * Resend / regenerate a fresh invitation link for a client invitation.
  */
-const resendInvitation = async (invitationId, currentUser) => {
+const resendInvitation = async (invitationId, currentUser, clientOrigin = null) => {
   const allowedRoles = ["SUPER_ADMIN", "ADMIN"];
   if (!currentUser || !allowedRoles.includes(currentUser.role)) {
     throw createServiceError(
@@ -510,7 +513,7 @@ const resendInvitation = async (invitationId, currentUser) => {
     ],
   });
 
-  const invitationLink = buildInvitationLink(rawToken);
+  const invitationLink = buildInvitationLink(rawToken, clientOrigin);
 
   return {
     invitation: updatedInvitation,
@@ -598,12 +601,18 @@ const verifyInvitationToken = async (rawToken) => {
     );
   }
 
+  const existingAccount = await User.findOne({
+    where: { email: invitation.email },
+    attributes: ["id"],
+  });
+
   return {
     valid: true,
     email: invitation.email,
     organizationName: invitation.organization.name,
     projectName: invitation.project ? invitation.project.name : null,
     expiresAt: invitation.expiresAt,
+    accountExists: Boolean(existingAccount),
   };
 };
 

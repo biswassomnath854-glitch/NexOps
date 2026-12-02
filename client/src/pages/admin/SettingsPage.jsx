@@ -425,11 +425,27 @@ export function SettingsPage() {
                     <div className="p-3 flex items-center justify-between">
                       <div>
                         <div className="font-medium text-slate-800">Tasks & Deliverables</div>
-                        <div className="text-[11px] text-slate-400">Create, assign, update, and review deliverables</div>
+                        <div className="text-[11px] text-slate-400">
+                          {[ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.MANAGER, ROLES.TEAM_LEAD].includes(
+                            currentUser?.role
+                          )
+                            ? 'Create, assign, update, complete, and review deliverables'
+                            : currentUser?.role === ROLES.VIEWER
+                              ? 'Read-only access to accessible project tasks and deliverables'
+                              : 'Manage and submit work on your accessible project tasks'}
+                        </div>
                       </div>
-                      <span className="inline-flex items-center gap-1 text-emerald-600 font-semibold">
-                        <CheckCircle2 className="w-3.5 h-3.5" /> Authorized
-                      </span>
+                      {[ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.MANAGER, ROLES.TEAM_LEAD].includes(
+                        currentUser?.role
+                      ) ? (
+                        <span className="inline-flex items-center gap-1 text-emerald-600 font-semibold">
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Authorized
+                        </span>
+                      ) : currentUser?.role === ROLES.VIEWER ? (
+                        <span className="text-slate-400 font-medium">Read Only</span>
+                      ) : (
+                        <span className="text-slate-400 font-medium">Member Scope</span>
+                      )}
                     </div>
                   </div>
                 </CardContent>

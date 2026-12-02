@@ -6,7 +6,7 @@ import { Textarea } from '@/components/forms/Textarea'
 import { Select } from '@/components/ui/Select'
 import { Alert } from '@/components/ui/Alert'
 import { projectDocumentsApi } from '@/api/endpoints/projectDocuments'
-import { UploadCloud, FileText, Paperclip, X } from 'lucide-react'
+import { UploadCloud, FileText } from 'lucide-react'
 
 const ALLOWED_EXTENSIONS = '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.webp'
 
@@ -70,7 +70,7 @@ export function UploadDocumentModal({ isOpen, onClose, projectId, onSuccess }) {
         if (!isUploading) onClose()
       }}
       title="Upload Project Document & Deliverables"
-      maxWidth="md"
+      size="md"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (

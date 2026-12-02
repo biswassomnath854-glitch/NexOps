@@ -26,12 +26,17 @@ const createTaskSubmission = async (req, res, next) => {
       size: f.size,
     }));
 
-    if (!note || !note.trim()) {
+    if (!note || note.trim().length < 2) {
       return res.status(400).json({
         success: false,
-        message: "Submission note is required.",
+        message: "Submission note must be at least 2 characters long.",
         code: "VALIDATION_ERROR",
-        errors: [{ field: "note", message: "Submission note is required." }],
+        errors: [
+          {
+            field: "note",
+            message: "Submission note must be at least 2 characters long.",
+          },
+        ],
       });
     }
 

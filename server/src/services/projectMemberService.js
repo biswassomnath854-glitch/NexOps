@@ -1,5 +1,7 @@
 const { ProjectMember, Project, User, Organization, Department } = require("../models");
 
+const MANAGEMENT_ROLES = ["SUPER_ADMIN", "ADMIN", "MANAGER", "TEAM_LEAD"];
+
 const findProjectById = async (projectId, actorUser) => {
   const project = await Project.findByPk(projectId, {
     include: [
@@ -73,6 +75,23 @@ const findUserById = async (userId, actorUser) => {
 
 const getProjectMembers = async (projectId, actorUser) => {
   await findProjectById(projectId, actorUser);
+
+  if (actorUser && !MANAGEMENT_ROLES.includes(actorUser.role)) {
+    const membership = await ProjectMember.findOne({
+      where: {
+        projectId,
+        userId: actorUser.id,
+      },
+      attributes: ["id"],
+    });
+
+    if (!membership) {
+      const error = new Error("Project membership is required to view project members.");
+      error.statusCode = 403;
+      error.code = "PROJECT_MEMBERSHIP_REQUIRED";
+      throw error;
+    }
+  }
 
   return ProjectMember.findAll({
     where: {

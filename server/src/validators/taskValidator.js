@@ -175,7 +175,9 @@ const getProjectTasksQuerySchema = Joi.object({
     "Task priority"
   ).optional(),
 
-  assignedTo: uuidV4.optional(),
+  assignedTo: Joi.alternatives()
+    .try(uuidV4, Joi.string().valid("unassigned"))
+    .optional(),
 
   createdBy: uuidV4.optional(),
 

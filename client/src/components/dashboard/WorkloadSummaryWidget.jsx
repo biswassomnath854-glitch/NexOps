@@ -89,7 +89,7 @@ export function WorkloadSummaryWidget({
                 <p className="text-lg font-bold text-emerald-600 mt-0.5 font-mono">{activeUsers}</p>
               </div>
               <div className="p-2.5 rounded-xl bg-[#635BFF]/5 border border-[#635BFF]/15">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[#5148E5]">Assigned</p>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#5148E5]">Total Tasks</p>
                 <p className="text-lg font-bold text-[#635BFF] mt-0.5 font-mono">{totalTasks}</p>
               </div>
             </div>
@@ -141,6 +141,7 @@ export function WorkloadSummaryWidget({
 }
 
 function totalProjectsDesc(overview) {
-  const count = overview?.projects?.total || 0
-  return `${count} active projects`
+  const activeCount = overview?.projects?.active
+  const count = activeCount ?? overview?.projects?.total ?? 0
+  return activeCount !== undefined ? `${count} active projects` : `${count} projects`
 }

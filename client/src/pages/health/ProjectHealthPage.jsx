@@ -17,9 +17,11 @@ import {
   AlertOctagon,
   Users,
 } from 'lucide-react'
-import { projectHealthApi } from '@/api/endpoints/projectHealth'
+import { projectHealthApi, normalizeProjectHealth } from '@/api/endpoints/projectHealth'
 import { projectsApi } from '@/api/endpoints/projects'
+import { projectDocumentsApi } from '@/api/endpoints/projectDocuments'
 import { tasksApi } from '@/api/endpoints/tasks'
+import { extractBlobErrorMessage } from '@/utils/errors'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -30,6 +32,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { ROUTES } from '@/constants/routes'
 import { ROLES } from '@/constants/roles'
 import { formatDate } from '@/utils/formatters'
+import { setBreadcrumbLabel } from '@/utils/breadcrumbLabels'
 
 export function ProjectHealthPage() {
   const { projectId: routeProjectId } = useParams()
@@ -38,8 +41,8 @@ export function ProjectHealthPage() {
 
   const [projectsList, setProjectsList] = useState([])
   const [selectedProjectId, setSelectedProjectId] = useState(routeProjectId || '')
+  const [isProjectsLoading, setIsProjectsLoading] = useState(true)
   const [healthData, setHealthData] = useState(null)
-  const [allProjectsSummary, setAllProjectsSummary] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState(null)
   const [assigningTaskId, setAssigningTaskId] = useState(null)
@@ -48,48 +51,93 @@ export function ProjectHealthPage() {
     user?.role
   )
 
-  // 1. Fetch available projects for dropdown
+  // Sync route parameter changes if navigating directly to a project health route
   useEffect(() => {
-    let isMounted = true
-    async function loadProjects() {
-      try {
-        const res = await projectsApi.getAccessibleProjects()
-        const items = res?.data?.projects || res?.projects || []
-        if (isMounted) {
-          setProjectsList(items)
-          if (!selectedProjectId && items.length > 0) {
-            setSelectedProjectId(String(items[0].id))
-          }
-        }
-      } catch (err) {
-        console.error('Failed to load projects for health page:', err)
-      }
+    if (routeProjectId) {
+      setSelectedProjectId(String(routeProjectId))
     }
-    loadProjects()
-    return () => {
-      isMounted = false
-    }
-  }, [selectedProjectId])
+  }, [routeProjectId])
 
-  // 2. Fetch Health Data for selected project or portfolio
+  useEffect(() => {
+    if (!routeProjectId) return
+    const matched = projectsList.find((p) => String(p.id) === String(routeProjectId))
+    const label = matched?.name || healthData?.project?.name
+    if (label) {
+      setBreadcrumbLabel(routeProjectId, label)
+    }
+  }, [routeProjectId, projectsList, healthData?.project?.name])
+
+  // 1. Fetch available projects once on mount for dropdown
+  const loadProjects = useCallback(async () => {
+    setIsProjectsLoading(true)
+    try {
+      const res = await projectsApi.getAccessibleProjects()
+      const items = res?.data?.projects || res?.projects || []
+      setProjectsList(items)
+      if (items.length > 0) {
+        setSelectedProjectId((prev) => prev || String(items[0].id))
+      }
+      setError(null)
+    } catch (err) {
+      console.error('Failed to load projects for health page:', err)
+      setError(
+        err?.response?.data?.message ||
+          err?.message ||
+          'Unable to load accessible projects.'
+      )
+    } finally {
+      setIsProjectsLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadProjects()
+  }, [loadProjects])
+
+  // 2. Fetch Health Data for the selected project
   const fetchHealth = useCallback(async () => {
+    if (!selectedProjectId) {
+      if (!isProjectsLoading) {
+        setHealthData(null)
+        setIsLoading(false)
+      }
+      return
+    }
+
     setIsLoading(true)
     setError(null)
     try {
-      if (selectedProjectId) {
-        const res = await projectHealthApi.getProjectHealth(selectedProjectId)
-        setHealthData(res?.data || res)
-      } else {
-        const res = await projectHealthApi.getAllProjectsHealth()
-        setAllProjectsSummary(res?.data || res)
-      }
+      const res = await projectHealthApi.getProjectHealth(selectedProjectId)
+      setHealthData(normalizeProjectHealth(res))
     } catch (err) {
       console.error('Project Health fetch error:', err)
+      setHealthData(null)
       setError(err?.response?.data?.message || err?.message || 'Unable to load project health data.')
     } finally {
       setIsLoading(false)
     }
-  }, [selectedProjectId])
+  }, [selectedProjectId, isProjectsLoading])
+
+  const handleRefresh = useCallback(async () => {
+    if (projectsList.length === 0) {
+      await loadProjects()
+      return
+    }
+    await fetchHealth()
+  }, [projectsList.length, loadProjects, fetchHealth])
+
+  const handleDownloadDeliverable = async (doc) => {
+    try {
+      await projectDocumentsApi.downloadDocument(doc.id, doc.originalName)
+    } catch (err) {
+      console.error('Document download failed:', err)
+      const msg = await extractBlobErrorMessage(
+        err,
+        `Unable to download "${doc.originalName || doc.title}".`
+      )
+      setError(msg)
+    }
+  }
 
   useEffect(() => {
     fetchHealth()
@@ -99,10 +147,16 @@ export function ProjectHealthPage() {
     if (!user?.id || !isManagement) return
     try {
       setAssigningTaskId(taskId)
+      setError(null)
       await tasksApi.updateTask(taskId, { assignedTo: user.id })
       await fetchHealth()
     } catch (err) {
       console.error('Failed to quick-assign task:', err)
+      setError(
+        err?.response?.data?.message ||
+          err?.message ||
+          'Unable to claim this task. Check project membership or permissions.'
+      )
     } finally {
       setAssigningTaskId(null)
     }
@@ -113,7 +167,8 @@ export function ProjectHealthPage() {
       case 'ON_TRACK':
         return <Badge variant="success" size="sm">On Track</Badge>
       case 'AT_RISK':
-        return <Badge variant="warning" size="sm">At Risk</Badge>
+      case 'NEEDS_ATTENTION':
+        return <Badge variant="warning" size="sm">Needs Attention</Badge>
       case 'CRITICAL':
         return <Badge variant="danger" size="sm">Critical Attention</Badge>
       default:
@@ -146,7 +201,14 @@ export function ProjectHealthPage() {
             <div className="w-64">
               <Select
                 value={selectedProjectId}
-                onChange={(e) => setSelectedProjectId(e.target.value)}
+                onChange={(e) => {
+                  const nextId = e.target.value
+                  setSelectedProjectId(nextId)
+                  if (routeProjectId && nextId) {
+                    navigate(ROUTES.PROJECT_HEALTH_DETAILS(nextId), { replace: true })
+                  }
+                }}
+                placeholder=""
                 className="text-xs font-medium"
               >
                 {projectsList.map((p) => (
@@ -161,8 +223,9 @@ export function ProjectHealthPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={fetchHealth}
-            disabled={isLoading}
+            onClick={handleRefresh}
+            disabled={isLoading || isProjectsLoading}
+            isLoading={isLoading || isProjectsLoading}
             leftIcon={RefreshCw}
             className="text-xs"
           >
@@ -173,7 +236,17 @@ export function ProjectHealthPage() {
 
       {error && (
         <Alert variant="danger" title="Health Data Error">
-          {error}
+          <div className="flex items-center justify-between gap-3">
+            <span>{error}</span>
+            <Button
+              variant="outline"
+              size="xs"
+              onClick={handleRefresh}
+              className="text-xs shrink-0"
+            >
+              Retry
+            </Button>
+          </div>
         </Alert>
       )}
 
@@ -187,7 +260,7 @@ export function ProjectHealthPage() {
           <Skeleton className="h-64 rounded-xl" />
           <Skeleton className="h-48 rounded-xl" />
         </div>
-      ) : !healthData && !allProjectsSummary ? (
+      ) : !healthData ? (
         <Card className="text-center p-12">
           <Activity className="w-12 h-12 text-slate-300 mx-auto mb-3" />
           <h3 className="text-sm font-semibold text-slate-900">No Project Health Data</h3>
@@ -323,7 +396,12 @@ export function ProjectHealthPage() {
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {healthData.workstreams.map((ws) => (
-                        <tr key={ws.id} className="hover:bg-slate-50/50 transition-colors">
+                        <tr
+                          key={ws.id}
+                          onClick={() => navigate(ROUTES.PROJECT_DETAILS(selectedProjectId))}
+                          className="hover:bg-slate-50/80 transition-colors cursor-pointer"
+                          title="Open project workspace"
+                        >
                           <td className="py-3 px-4 font-semibold text-slate-900">
                             <div>{ws.name}</div>
                             {ws.code && (
@@ -345,16 +423,16 @@ export function ProjectHealthPage() {
                           <td className="py-3 px-4 text-slate-600">
                             <span className="inline-flex items-center gap-1">
                               <Users className="w-3.5 h-3.5 text-slate-400" />
-                              {ws.membersCount || 0}
+                              {ws.memberCount ?? 0}
                             </span>
                           </td>
                           <td className="py-3 px-4 text-slate-700 font-medium">
-                            {ws.metrics?.completed || 0} / {ws.metrics?.total || 0}
+                            {ws.completedTasks ?? 0} / {ws.totalTasks ?? 0}
                           </td>
                           <td className="py-3 px-4">
-                            {(ws.metrics?.blocked || 0) > 0 ? (
+                            {(ws.blockedTasks ?? 0) > 0 ? (
                               <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-                                {ws.metrics.blocked} blocked
+                                {ws.blockedTasks} blocked
                               </span>
                             ) : (
                               <span className="text-slate-400">0</span>
@@ -365,11 +443,11 @@ export function ProjectHealthPage() {
                               <div className="flex-1 bg-slate-100 rounded-full h-1.5 overflow-hidden">
                                 <div
                                   className="bg-indigo-600 h-1.5 rounded-full"
-                                  style={{ width: `${ws.metrics?.completionPercentage || 0}%` }}
+                                  style={{ width: `${ws.progress ?? 0}%` }}
                                 />
                               </div>
                               <span className="text-[11px] font-semibold text-slate-700 w-8 text-right">
-                                {ws.metrics?.completionPercentage || 0}%
+                                {ws.progress ?? 0}%
                               </span>
                             </div>
                           </td>
@@ -527,7 +605,12 @@ export function ProjectHealthPage() {
                 ) : (
                   <div className="divide-y divide-slate-100">
                     {healthData.recentDeliverables.map((doc) => (
-                      <div key={doc.id} className="p-3 px-4 flex items-center justify-between gap-3 text-xs">
+                      <div
+                        key={doc.id}
+                        onClick={() => handleDownloadDeliverable(doc)}
+                        className="p-3 px-4 flex items-center justify-between gap-3 text-xs hover:bg-slate-50/80 transition-colors cursor-pointer"
+                        title={`Download ${doc.originalName || doc.title}`}
+                      >
                         <div className="min-w-0 flex-1">
                           <p className="font-semibold text-slate-900 truncate">{doc.title}</p>
                           <p className="text-[11px] text-slate-500 mt-0.5">

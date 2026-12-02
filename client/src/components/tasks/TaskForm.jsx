@@ -4,6 +4,8 @@ import { Input } from '@/components/forms/Input'
 import { Select } from '@/components/forms/Select'
 import { Button } from '@/components/ui/Button'
 import { AlertCircle, FolderKanban } from 'lucide-react'
+import { useAuth } from '@/hooks/useAuth'
+import { MANAGEMENT_ROLES } from '@/constants/navigation'
 
 const PRIORITY_OPTIONS = [
   { value: 'LOW', label: 'Low — non-urgent work' },
@@ -32,11 +34,20 @@ const ALLOWED_TRANSITIONS = {
   CANCELLED: ['TODO'],
 }
 
-function getStatusOptionsForCurrent(currentStatus) {
-  if (!currentStatus) return STATUS_OPTIONS
-  const allowed = ALLOWED_TRANSITIONS[currentStatus] || []
-  return STATUS_OPTIONS.filter(
-    (opt) => opt.value === currentStatus || allowed.includes(opt.value)
+const RESTRICTED_EMPLOYEE_STATUSES = ['COMPLETED', 'CANCELLED']
+
+function getStatusOptionsForCurrent(currentStatus, isManagement = true) {
+  const baseOptions = currentStatus
+    ? STATUS_OPTIONS.filter(
+        (opt) =>
+          opt.value === currentStatus ||
+          (ALLOWED_TRANSITIONS[currentStatus] || []).includes(opt.value)
+      )
+    : STATUS_OPTIONS
+
+  if (isManagement) return baseOptions
+  return baseOptions.filter(
+    (opt) => opt.value === currentStatus || !RESTRICTED_EMPLOYEE_STATUSES.includes(opt.value)
   )
 }
 
@@ -55,6 +66,8 @@ function TaskFormModal({
   workstreams = [],
   isLoading = false,
 }) {
+  const { user } = useAuth()
+  const isManagement = MANAGEMENT_ROLES.includes(user?.role)
   const isEditing = Boolean(initialData?.id)
 
   const [formData, setFormData] = useState(() => ({
@@ -104,9 +117,11 @@ function TaskFormModal({
       description: formData.description.trim() || null,
       priority: formData.priority,
       status: formData.status,
-      assignedTo: formData.assignedTo || null,
       workstreamId: formData.workstreamId || null,
       dueDate: formData.dueDate ? new Date(formData.dueDate).toISOString() : null,
+    }
+    if (isManagement) {
+      payload.assignedTo = formData.assignedTo || null
     }
 
     try {
@@ -142,8 +157,10 @@ function TaskFormModal({
   ]
 
   const statusOptionsForForm = isEditing
-    ? getStatusOptionsForCurrent(initialData?.status)
-    : STATUS_OPTIONS
+    ? getStatusOptionsForCurrent(initialData?.status, isManagement)
+    : isManagement
+      ? STATUS_OPTIONS
+      : STATUS_OPTIONS.filter((opt) => !RESTRICTED_EMPLOYEE_STATUSES.includes(opt.value))
 
   const today = new Date().toISOString().slice(0, 10)
 
@@ -154,7 +171,9 @@ function TaskFormModal({
       title={isEditing ? 'Edit Task' : 'Create New Task'}
       description={
         isEditing
-          ? 'Update task details, priority, assignee, and due date.'
+          ? isManagement
+            ? 'Update task details, priority, assignee, and due date.'
+            : 'Update task details, priority, status, and due date.'
           : 'Add a new task to this project workspace.'
       }
       size="lg"
@@ -214,15 +233,16 @@ function TaskFormModal({
           />
         </div>
 
-        {/* Assignee */}
-        <Select
-          label="Assignee"
-          name="assignedTo"
-          value={formData.assignedTo}
-          onChange={handleChange}
-          options={assigneeOptions}
-          placeholder="Select an assignee (optional)"
-        />
+        {/* Assignee (management only) */}
+        {isManagement && (
+          <Select
+            label="Assignee"
+            name="assignedTo"
+            value={formData.assignedTo}
+            onChange={handleChange}
+            options={assigneeOptions}
+          />
+        )}
 
         {/* Workstream selector (if project has workstreams) */}
         {workstreams && workstreams.length > 0 && (

@@ -8,6 +8,9 @@ import {
   ArrowRight,
 } from 'lucide-react'
 import { ROUTES } from '@/constants/routes'
+import { ROLES } from '@/constants/roles'
+import { INTERNAL_ROLES, MANAGEMENT_ROLES } from '@/constants/navigation'
+import { useAuth } from '@/hooks/useAuth'
 
 const actions = [
   {
@@ -16,6 +19,7 @@ const actions = [
     href: ROUTES.TASKS,
     icon: CheckSquare,
     color: 'text-[#635BFF] bg-[#635BFF]/10 border border-[#635BFF]/15',
+    allowedRoles: INTERNAL_ROLES,
   },
   {
     title: 'Project Hubs',
@@ -23,6 +27,7 @@ const actions = [
     href: ROUTES.PROJECTS,
     icon: FolderKanban,
     color: 'text-sky-600 bg-sky-50 border border-sky-100',
+    allowedRoles: INTERNAL_ROLES,
   },
   {
     title: 'Project Health',
@@ -30,6 +35,7 @@ const actions = [
     href: ROUTES.PROJECT_HEALTH,
     icon: Activity,
     color: 'text-indigo-600 bg-indigo-50 border border-indigo-100',
+    allowedRoles: INTERNAL_ROLES,
   },
   {
     title: 'Workload & Analytics',
@@ -37,13 +43,31 @@ const actions = [
     href: ROUTES.WORKLOAD,
     icon: Users2,
     color: 'text-emerald-600 bg-emerald-50 border border-emerald-100',
+    allowedRoles: MANAGEMENT_ROLES,
   },
 ]
 
 export function DashboardQuickActions() {
+  const { user } = useAuth()
+
+  if (!user?.role || user.role === ROLES.CLIENT) {
+    return null
+  }
+
+  const visibleActions = actions.filter(
+    (act) => !act.allowedRoles || act.allowedRoles.includes(user.role)
+  )
+
+  if (visibleActions.length === 0) {
+    return null
+  }
+
+  const gridColsClass =
+    visibleActions.length <= 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-4'
+
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-      {actions.map((act) => {
+    <div className={`grid grid-cols-1 sm:grid-cols-2 ${gridColsClass} gap-3.5`}>
+      {visibleActions.map((act) => {
         const Icon = act.icon
         return (
           <Link key={act.title} to={act.href} className="group block">

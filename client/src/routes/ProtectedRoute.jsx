@@ -2,6 +2,7 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
 import { FullPageLoader } from '@/components/feedback/Loading'
 import { ROUTES } from '@/constants/routes'
+import { authService } from '@/services/authService'
 
 export function ProtectedRoute({ allowedRoles }) {
   const { user, isAuthenticated, isLoading } = useAuth()
@@ -12,7 +13,8 @@ export function ProtectedRoute({ allowedRoles }) {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to={ROUTES.LOGIN} state={{ from: location }} replace />
+    const state = authService.wasRecentlyLoggedOut() ? undefined : { from: location }
+    return <Navigate to={ROUTES.LOGIN} state={state} replace />
   }
 
   // Account status check

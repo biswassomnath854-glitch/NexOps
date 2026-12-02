@@ -99,6 +99,18 @@ const authorizeProjectTaskListAccess = async (req, res, next) => {
       });
     }
 
+    if (
+      req.user.role === "VIEWER" &&
+      req.method !== "GET" &&
+      req.method !== "HEAD"
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "Viewers do not have permission to create tasks.",
+        code: "TASK_CREATION_FORBIDDEN",
+      });
+    }
+
     req.project = project;
 
     next();

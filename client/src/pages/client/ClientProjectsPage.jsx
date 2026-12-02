@@ -203,8 +203,8 @@ export function ClientProjectsPage() {
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <Badge
-                      variant="outline"
-                      className="bg-indigo-50 text-indigo-700 border-indigo-200 font-mono text-xs font-semibold px-2 py-0.5"
+                      variant="primary"
+                      className="font-mono text-xs font-semibold px-2 py-0.5"
                     >
                       {project.code}
                     </Badge>
@@ -249,7 +249,7 @@ export function ClientProjectsPage() {
                     className="block"
                   >
                     <Button
-                      variant="default"
+                      variant="primary"
                       size="sm"
                       className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-medium shadow-xs group-hover:shadow transition-all"
                     >

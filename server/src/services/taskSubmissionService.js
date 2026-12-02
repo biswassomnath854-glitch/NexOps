@@ -3,12 +3,16 @@ const {
   TaskSubmissionAttachment,
   TaskAttachment,
   Task,
+  TaskWorkstream,
+  ProjectWorkstream,
+  ProjectMember,
   Project,
   User,
   ProjectActivity,
-  Notification,
 } = require("../models");
 const { verifyProjectAccess } = require("./workstreamService");
+const taskActivityService = require("./taskActivityService");
+const notificationService = require("./notificationService");
 
 const MANAGEMENT_ROLES = [
   "SUPER_ADMIN",
@@ -85,6 +89,14 @@ const createTaskSubmission = async ({
     );
   }
 
+  if (task.status === "COMPLETED" || task.status === "CANCELLED") {
+    throw createServiceError(
+      `Cannot submit work for a ${task.status.toLowerCase()} task.`,
+      400,
+      "INVALID_TASK_STATUS_FOR_SUBMISSION"
+    );
+  }
+
   const submission = await TaskSubmission.create({
     organizationId,
     projectId: task.projectId,
@@ -155,18 +167,63 @@ const createTaskSubmission = async ({
     },
   }).catch((err) => console.error("Failed to log activity:", err));
 
-  if (task.createdBy && task.createdBy !== user.id) {
-    await Notification.create({
-      organizationId,
-      recipientId: task.createdBy,
-      actorId: user.id,
-      taskId: task.id,
-      projectId: task.projectId,
-      type: "TASK_STATUS_CHANGED",
-      title: "Work Submitted",
-      message: `${user.firstName || "An employee"} submitted work for task "${task.title}".`,
-    }).catch((err) => console.error("Failed to create notification:", err));
+  await taskActivityService
+    .createTaskActivity({
+      task,
+      userId: user.id,
+      action: "TASK_STATUS_CHANGED",
+      description: `Submitted work deliverables for task "${task.title}".`,
+      metadata: {
+        event: "WORK_SUBMITTED",
+        submissionId: submission.id,
+        attachmentCount: finalAttachmentIds.length,
+      },
+    })
+    .catch((err) => console.error("Failed to log task submission activity:", err));
+
+  const submissionRecipients = [];
+  if (task.createdBy) {
+    submissionRecipients.push(task.createdBy);
   }
+
+  const taskWsLink = await TaskWorkstream.findOne({
+    where: { taskId: task.id },
+    attributes: ["workstreamId"],
+  });
+  if (taskWsLink?.workstreamId) {
+    const ws = await ProjectWorkstream.findByPk(taskWsLink.workstreamId, {
+      attributes: ["leadUserId"],
+    });
+    if (ws?.leadUserId) {
+      submissionRecipients.push(ws.leadUserId);
+    }
+  }
+
+  if (submissionRecipients.length === 0) {
+    const projectManagers = await ProjectMember.findAll({
+      where: {
+        projectId: task.projectId,
+        role: "PROJECT_MANAGER",
+      },
+      attributes: ["userId"],
+    });
+    for (const pm of projectManagers) {
+      submissionRecipients.push(pm.userId);
+    }
+  }
+
+  await notificationService.createTaskNotifications({
+    task,
+    actorId: user.id,
+    recipientIds: submissionRecipients,
+    type: "TASK_STATUS_CHANGED",
+    title: "Work Submitted",
+    message: `${user.firstName || "A team member"} submitted work for task "${task.title}".`,
+    metadata: {
+      event: "WORK_SUBMITTED",
+      submissionId: submission.id,
+    },
+  });
 
   return getTaskSubmissionById({
     organizationId,
@@ -324,13 +381,27 @@ const reviewTaskSubmission = async ({
     );
   }
 
+  if (submission.status !== "SUBMITTED") {
+    throw createServiceError(
+      `This submission has already been reviewed (${submission.status}).`,
+      400,
+      "SUBMISSION_ALREADY_REVIEWED"
+    );
+  }
+
+  const previousTaskStatus = submission.task ? submission.task.status : null;
+  const didCompleteTask =
+    status === "APPROVED" &&
+    Boolean(submission.task) &&
+    previousTaskStatus !== "COMPLETED";
+
   submission.status = status;
   submission.reviewedBy = user.id;
   submission.reviewNote = reviewNote ? reviewNote.trim() : null;
   submission.reviewedAt = new Date();
   await submission.save();
 
-  if (status === "APPROVED" && submission.task && submission.task.status !== "COMPLETED") {
+  if (didCompleteTask) {
     submission.task.status = "COMPLETED";
     submission.task.completedAt = new Date();
     await submission.task.save();
@@ -348,17 +419,50 @@ const reviewTaskSubmission = async ({
     },
   }).catch((err) => console.error("Failed to log activity:", err));
 
-  if (submission.submittedBy && submission.submittedBy !== user.id) {
-    await Notification.create({
-      organizationId,
-      recipientId: submission.submittedBy,
+  if (submission.task) {
+    await taskActivityService
+      .createTaskActivity({
+        task: submission.task,
+        userId: user.id,
+        action: didCompleteTask ? "TASK_COMPLETED" : "TASK_STATUS_CHANGED",
+        description: didCompleteTask
+          ? `Approved submission and marked task "${submission.task.title}" COMPLETED.`
+          : `Reviewed deliverable submission as ${status.replace("_", " ")} for task "${submission.task.title}".`,
+        metadata: {
+          event: "SUBMISSION_REVIEWED",
+          submissionId: submission.id,
+          status,
+          ...(didCompleteTask ? { from: previousTaskStatus, to: "COMPLETED" } : {}),
+        },
+      })
+      .catch((err) => console.error("Failed to log task review activity:", err));
+  }
+
+  if (submission.task) {
+    const reviewRecipients = [submission.submittedBy];
+    if (didCompleteTask && submission.task.assignedTo) {
+      reviewRecipients.push(submission.task.assignedTo);
+    }
+
+    await notificationService.createTaskNotifications({
+      task: submission.task,
       actorId: user.id,
-      taskId: submission.taskId,
-      projectId: submission.projectId,
-      type: "TASK_STATUS_CHANGED",
-      title: `Submission ${status === "APPROVED" ? "Approved" : "Revision Required"}`,
-      message: `Your submission for task "${submission.task?.title || "Task"}" was marked as ${status.replace("_", " ")}.`,
-    }).catch((err) => console.error("Failed to create notification:", err));
+      recipientIds: reviewRecipients,
+      type: didCompleteTask ? "TASK_COMPLETED" : "TASK_STATUS_CHANGED",
+      title: didCompleteTask
+        ? "Submission Approved & Task Completed"
+        : status === "APPROVED"
+          ? "Submission Approved"
+          : "Submission Revision Required",
+      message: didCompleteTask
+        ? `Your submission for task "${submission.task.title}" was approved and the task is now COMPLETED.`
+        : `Your submission for task "${submission.task.title}" was marked as ${status.replace("_", " ")}.`,
+      metadata: {
+        event: "SUBMISSION_REVIEWED",
+        submissionId: submission.id,
+        status,
+      },
+    });
   }
 
   return getTaskSubmissionById({

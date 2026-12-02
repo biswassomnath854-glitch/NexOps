@@ -1,7 +1,10 @@
 const express = require("express");
 
 const projectMemberController = require("../controllers/projectMemberController");
-const { authenticate } = require("../middleware/authMiddleware");
+const {
+  authenticate,
+  blockClientRole,
+} = require("../middleware/authMiddleware");
 const { authorize } = require("../middleware/authorizationMiddleware");
 
 const {
@@ -66,21 +69,33 @@ const validateRequestBody = (schema) => {
 /*
  * Project Member Routes
  *
- * Accessible only to authenticated
- * SUPER_ADMIN and ADMIN users.
+ * Read access (GET /:projectId/members) is scoped in projectMemberService to
+ * internal same-org management or assigned project members (CLIENT blocked).
+ * Mutating member assignments (POST/PATCH/DELETE) remain Admin-only.
  */
 
-router.use(authenticate);
-router.use(authorize("SUPER_ADMIN", "ADMIN"));
+const memberReadMiddleware = [
+  authenticate,
+  blockClientRole,
+  authorize("SUPER_ADMIN", "ADMIN", "MANAGER", "TEAM_LEAD", "EMPLOYEE", "VIEWER"),
+];
+
+const memberAdminMiddleware = [
+  authenticate,
+  blockClientRole,
+  authorize("SUPER_ADMIN", "ADMIN"),
+];
 
 router.get(
   "/:projectId/members",
+  ...memberReadMiddleware,
   validateProjectId,
   projectMemberController.getProjectMembers
 );
 
 router.post(
   "/:projectId/members",
+  ...memberAdminMiddleware,
   validateProjectId,
   validateRequestBody(createProjectMemberSchema),
   projectMemberController.createProjectMember
@@ -88,6 +103,7 @@ router.post(
 
 router.patch(
   "/:projectId/members/:userId",
+  ...memberAdminMiddleware,
   validateProjectId,
   validateUserId,
   validateRequestBody(updateProjectMemberSchema),
@@ -96,6 +112,7 @@ router.patch(
 
 router.delete(
   "/:projectId/members/:userId",
+  ...memberAdminMiddleware,
   validateProjectId,
   validateUserId,
   projectMemberController.deleteProjectMember

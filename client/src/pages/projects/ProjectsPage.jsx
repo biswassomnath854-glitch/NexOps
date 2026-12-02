@@ -202,8 +202,8 @@ export function ProjectsPage() {
       statusModalProject.status === 'ACTIVE'
         ? 'ON_HOLD'
         : statusModalProject.status === 'PLANNING'
-        ? 'ACTIVE'
-        : 'ACTIVE'
+          ? 'ACTIVE'
+          : 'ACTIVE'
 
     try {
       await projectsApi.updateProjectStatus(statusModalProject.id, { status: nextStatus })
@@ -366,11 +366,10 @@ export function ProjectsPage() {
       {/* Feedback Toast */}
       {feedback && (
         <div
-          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between gap-2.5 animate-in slide-in-from-top-2 duration-150 ${
-            feedback.type === 'error'
-              ? 'bg-rose-50 border-rose-200 text-rose-700'
-              : 'bg-emerald-50 border-emerald-200 text-emerald-800 font-medium'
-          }`}
+          className={`p-3.5 rounded-xl border text-xs flex items-center justify-between gap-2.5 animate-in slide-in-from-top-2 duration-150 ${feedback.type === 'error'
+            ? 'bg-rose-50 border-rose-200 text-rose-700'
+            : 'bg-emerald-50 border-emerald-200 text-emerald-800 font-medium'
+            }`}
         >
           <div className="flex items-center gap-2">
             {feedback.type === 'error' ? (
@@ -435,24 +434,26 @@ export function ProjectsPage() {
                 />
               </div>
 
-              {/* Organization */}
-              <div>
-                <Select
-                  value={orgFilter}
-                  onChange={(e) => {
-                    setOrgFilter(e.target.value)
-                    setCurrentPage(1)
-                  }}
-                  options={[
-                    { value: 'ALL', label: 'All Organizations' },
-                    ...organizations.map((org) => ({
-                      value: org.id,
-                      label: org.name,
-                    })),
-                  ]}
-                  className="py-1.5 text-xs"
-                />
-              </div>
+              {/* Organization (Admin only) */}
+              {isAdmin && (
+                <div>
+                  <Select
+                    value={orgFilter}
+                    onChange={(e) => {
+                      setOrgFilter(e.target.value)
+                      setCurrentPage(1)
+                    }}
+                    options={[
+                      { value: 'ALL', label: 'All Organizations' },
+                      ...organizations.map((org) => ({
+                        value: org.id,
+                        label: org.name,
+                      })),
+                    ]}
+                    className="py-1.5 text-xs"
+                  />
+                </div>
+              )}
             </div>
 
             {/* Filter controls & View Mode Toggle */}
@@ -475,11 +476,10 @@ export function ProjectsPage() {
                     setViewMode('grid')
                     setPageSize(9)
                   }}
-                  className={`p-1.5 rounded-lg transition-colors ${
-                    viewMode === 'grid'
-                      ? 'bg-white text-[#635BFF] shadow-2xs font-semibold'
-                      : 'text-slate-400 hover:text-slate-600'
-                  }`}
+                  className={`p-1.5 rounded-lg transition-colors ${viewMode === 'grid'
+                    ? 'bg-white text-[#635BFF] shadow-2xs font-semibold'
+                    : 'text-slate-400 hover:text-slate-600'
+                    }`}
                   title="Grid View"
                   aria-label="Grid View"
                 >
@@ -491,11 +491,10 @@ export function ProjectsPage() {
                     setViewMode('table')
                     setPageSize(10)
                   }}
-                  className={`p-1.5 rounded-lg transition-colors ${
-                    viewMode === 'table'
-                      ? 'bg-white text-[#635BFF] shadow-2xs font-semibold'
-                      : 'text-slate-400 hover:text-slate-600'
-                  }`}
+                  className={`p-1.5 rounded-lg transition-colors ${viewMode === 'table'
+                    ? 'bg-white text-[#635BFF] shadow-2xs font-semibold'
+                    : 'text-slate-400 hover:text-slate-600'
+                    }`}
                   title="Table View"
                   aria-label="Table View"
                 >
@@ -528,8 +527,8 @@ export function ProjectsPage() {
                   hasActiveFilters
                     ? 'No project workspaces match your active search and status filters.'
                     : isAdmin
-                    ? 'Establish your first project workspace to begin tracking deliverables and team velocity.'
-                    : 'You are not assigned to any project workspaces yet. Please contact your organization administrator to add you to a project team.'
+                      ? 'Establish your first project workspace to begin tracking deliverables and team velocity.'
+                      : 'You are not assigned to any project workspaces yet. Please contact your organization administrator to add you to a project team.'
                 }
                 action={
                   hasActiveFilters ? (
@@ -559,13 +558,13 @@ export function ProjectsPage() {
                 <ProjectCard
                   key={project.id}
                   project={project}
-                  onView={(p) => (isAdmin ? navigate(ROUTES.PROJECT_DETAILS(p.id)) : navigate(ROUTES.TASKS))}
+                  onView={(p) => navigate(ROUTES.PROJECT_DETAILS(p.id))}
                   onEdit={
                     isAdmin
                       ? (p) => {
-                          setFormInitialData(p)
-                          setIsFormOpen(true)
-                        }
+                        setFormInitialData(p)
+                        setIsFormOpen(true)
+                      }
                       : undefined
                   }
                   onChangeStatus={isAdmin ? (p) => setStatusModalProject(p) : undefined}
@@ -598,13 +597,13 @@ export function ProjectsPage() {
           pageSize={pageSize}
           onPageChange={setCurrentPage}
           onPageSizeChange={setPageSize}
-          onView={(p) => (isAdmin ? navigate(ROUTES.PROJECT_DETAILS(p.id)) : navigate(ROUTES.TASKS))}
+          onView={(p) => navigate(ROUTES.PROJECT_DETAILS(p.id))}
           onEdit={
             isAdmin
               ? (p) => {
-                  setFormInitialData(p)
-                  setIsFormOpen(true)
-                }
+                setFormInitialData(p)
+                setIsFormOpen(true)
+              }
               : undefined
           }
           onChangeStatus={isAdmin ? (p) => setStatusModalProject(p) : undefined}

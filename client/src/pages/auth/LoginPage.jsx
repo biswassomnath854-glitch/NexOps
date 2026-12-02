@@ -7,8 +7,8 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { useAuth } from '@/hooks/useAuth'
 import { ROUTES } from '@/constants/routes'
 
-// Standard RFC 5322 compliant email regex matching backend Joi validation
-const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
+// Standard RFC 5322 / HTML5 compliant email regex matching backend Joi validation
+const EMAIL_REGEX = /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/
 
 export function LoginPage() {
   const [email, setEmail] = useState('')
@@ -78,7 +78,11 @@ export function LoginPage() {
         navigate(destination, { replace: true })
       }
     } catch (err) {
-      if (err.code === 'ACCOUNT_NOT_ACTIVE') {
+      if (err.code === 'ACCOUNT_PENDING_APPROVAL') {
+        setFormError('Your registration request is waiting for administrator confirmation.')
+      } else if (err.code === 'ACCOUNT_REQUEST_REJECTED') {
+        setFormError('Your organization join request was declined by an administrator.')
+      } else if (err.code === 'ACCOUNT_NOT_ACTIVE') {
         setFormError('Your account has been deactivated or suspended. Please contact your organization administrator.')
       } else if (err.code === 'INVALID_CREDENTIALS') {
         setFormError('Invalid email or password. Please verify your credentials.')

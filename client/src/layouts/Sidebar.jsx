@@ -1,17 +1,6 @@
 import { useState, useEffect } from 'react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import {
-  LayoutDashboard,
-  CheckSquare,
-  FolderKanban,
-  Activity,
-  Users2,
-  BarChart3,
-  Bell,
-  Users,
-  Building2,
-  Landmark,
-  Settings,
   ChevronLeft,
   ChevronRight,
   Shield,
@@ -23,69 +12,12 @@ import { Badge } from '@/components/ui/Badge'
 import { useAuth } from '@/hooks/useAuth'
 import { ROUTES } from '@/constants/routes'
 import { ROLES } from '@/constants/roles'
+import { getNavigationSectionsForRole } from '@/constants/navigation'
 import { formatRole } from '@/utils/formatters'
 import { storage } from '@/utils/storage'
 import { cn } from '@/utils/cn'
 
 const SIDEBAR_COLLAPSED_KEY = 'sidebar_collapsed'
-
-const navigationSections = [
-  {
-    title: 'WORKSPACE',
-    items: [
-      { name: 'Overview', to: ROUTES.DASHBOARD, icon: LayoutDashboard, end: true },
-      { name: 'Tasks', to: ROUTES.TASKS, icon: CheckSquare },
-      { name: 'Projects', to: ROUTES.PROJECTS, icon: FolderKanban },
-      {
-        name: 'Project Health',
-        to: ROUTES.PROJECT_HEALTH,
-        icon: Activity,
-      },
-    ],
-  },
-  {
-    title: 'INSIGHTS',
-    items: [
-      {
-        name: 'Workload',
-        to: ROUTES.WORKLOAD,
-        icon: Users2,
-        allowedRoles: [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.MANAGER, ROLES.TEAM_LEAD],
-      },
-      {
-        name: 'Analytics',
-        to: ROUTES.ANALYTICS,
-        icon: BarChart3,
-        allowedRoles: [ROLES.SUPER_ADMIN, ROLES.ADMIN, ROLES.MANAGER, ROLES.TEAM_LEAD],
-      },
-      { name: 'Notifications', to: ROUTES.NOTIFICATIONS, icon: Bell },
-    ],
-  },
-  {
-    title: 'ADMINISTRATION',
-    items: [
-      {
-        name: 'Users',
-        to: ROUTES.USERS,
-        icon: Users,
-        allowedRoles: [ROLES.SUPER_ADMIN, ROLES.ADMIN],
-      },
-      {
-        name: 'Departments',
-        to: ROUTES.DEPARTMENTS,
-        icon: Building2,
-        allowedRoles: [ROLES.SUPER_ADMIN, ROLES.ADMIN],
-      },
-      {
-        name: 'Organizations',
-        to: ROUTES.ORGANIZATIONS,
-        icon: Landmark,
-        allowedRoles: [ROLES.SUPER_ADMIN, ROLES.ADMIN],
-      },
-      { name: 'Settings', to: ROUTES.SETTINGS, icon: Settings },
-    ],
-  },
-]
 
 export function Sidebar({ className }) {
   const [isCollapsed, setIsCollapsed] = useState(() =>
@@ -103,7 +35,8 @@ export function Sidebar({ className }) {
     navigate(ROUTES.LOGIN)
   }
 
-  const userRole = user?.role || ROLES.EMPLOYEE
+  const userRole = user?.role
+  const navigationSections = getNavigationSectionsForRole(userRole)
 
   return (
     <aside
@@ -158,14 +91,7 @@ export function Sidebar({ className }) {
       {/* Navigation Sections */}
       <nav className="flex-1 px-3 py-4 space-y-5 overflow-y-auto dark-scrollbar" aria-label="Main navigation">
         {navigationSections.map((section) => {
-          if (section.allowedRoles && !section.allowedRoles.includes(userRole)) {
-            return null
-          }
-
-          const visibleItems = section.items.filter(
-            (item) => !item.allowedRoles || item.allowedRoles.includes(userRole)
-          )
-
+          const visibleItems = section.items
           if (visibleItems.length === 0) return null
 
           return (

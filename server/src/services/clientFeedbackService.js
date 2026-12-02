@@ -14,6 +14,13 @@ const createServiceError = (message, statusCode = 400, code = "SERVICE_ERROR") =
   return error;
 };
 
+const DELIVERABLE_CATEGORIES = [
+  "DELIVERABLE",
+  "REPORT",
+  "DESIGN",
+  "SPECIFICATION",
+];
+
 const verifyClientUser = (user) => {
   if (!user || !user.id) {
     throw createServiceError(
@@ -130,6 +137,14 @@ const verifyClientDeliverableAccess = async (projectId, documentId, user) => {
       "Document is not approved for client access.",
       404,
       "DOCUMENT_NOT_FOUND"
+    );
+  }
+
+  if (!DELIVERABLE_CATEGORIES.includes(document.category)) {
+    throw createServiceError(
+      "Acceptance and revision feedback apply only to deliverable documents.",
+      400,
+      "INVALID_DELIVERABLE_CATEGORY"
     );
   }
 
@@ -272,8 +287,7 @@ const getProjectClientFeedback = async (projectId, user) => {
 
   if (
     user.role !== "SUPER_ADMIN" &&
-    user.organizationId &&
-    project.organizationId !== user.organizationId
+    (!user.organizationId || project.organizationId !== user.organizationId)
   ) {
     throw createServiceError(
       "You do not have access to projects outside your organization.",

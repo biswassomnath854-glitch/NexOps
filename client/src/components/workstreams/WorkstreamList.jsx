@@ -90,14 +90,19 @@ export function WorkstreamList({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {workstreams.map((ws) => {
-            const metrics = ws.metrics || {
-              total: 0,
-              completed: 0,
-              inProgress: 0,
-              blocked: 0,
-              completionPercentage: 0,
-            }
-            const membersCount = ws.membersCount || ws.members?.length || 0
+            const rawMetrics = ws.metrics || {}
+            const total = rawMetrics.totalTasks ?? rawMetrics.total ?? 0
+            const completed = rawMetrics.completedTasks ?? rawMetrics.completed ?? 0
+            const blocked = rawMetrics.blockedTasks ?? rawMetrics.blocked ?? 0
+            const progress =
+              rawMetrics.progress ??
+              rawMetrics.completionPercentage ??
+              (total > 0 ? Math.round((completed / total) * 100) : 0)
+            const membersCount =
+              rawMetrics.memberCount ??
+              ws.membersCount ??
+              ws.members?.length ??
+              0
 
             return (
               <Card
@@ -162,20 +167,20 @@ export function WorkstreamList({
                       <div className="flex items-center justify-between text-[11px]">
                         <span className="text-slate-500">Progress</span>
                         <span className="font-semibold text-slate-800">
-                          {metrics.completed} / {metrics.total} ({metrics.completionPercentage}%)
+                          {completed} / {total} ({progress}%)
                         </span>
                       </div>
                       <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
                         <div
                           className="bg-indigo-600 h-1.5 rounded-full transition-all duration-300"
-                          style={{ width: `${metrics.completionPercentage}%` }}
+                          style={{ width: `${progress}%` }}
                         />
                       </div>
 
-                      {metrics.blocked > 0 && (
+                      {blocked > 0 && (
                         <div className="flex items-center gap-1 text-[10px] text-rose-600 font-semibold pt-0.5">
                           <AlertTriangle className="w-3 h-3" />
-                          <span>{metrics.blocked} task(s) currently blocked</span>
+                          <span>{blocked} task(s) currently blocked</span>
                         </div>
                       )}
                     </div>

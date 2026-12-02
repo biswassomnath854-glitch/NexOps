@@ -1,9 +1,17 @@
 const clientInvitationService = require("../services/clientInvitationService");
 
+const resolveClientOrigin = (req) => {
+  const originHeader = req.get("origin");
+  if (originHeader) return originHeader;
+  const host = req.get("host");
+  if (host) return `${req.protocol}://${host}`;
+  return undefined;
+};
+
 const createInvitation = async (req, res, next) => {
   try {
     const result = await clientInvitationService.createInvitation(
-      req.body,
+      { ...req.body, clientOrigin: resolveClientOrigin(req) },
       req.user
     );
 
@@ -78,7 +86,8 @@ const resendInvitation = async (req, res, next) => {
   try {
     const result = await clientInvitationService.resendInvitation(
       req.params.invitationId,
-      req.user
+      req.user,
+      resolveClientOrigin(req)
     );
 
     return res.status(200).json({
@@ -105,6 +114,7 @@ const verifyInvitation = async (req, res, next) => {
         organizationName: verification.organizationName,
         projectName: verification.projectName,
         expiresAt: verification.expiresAt,
+        accountExists: Boolean(verification.accountExists),
       },
     });
   } catch (error) {

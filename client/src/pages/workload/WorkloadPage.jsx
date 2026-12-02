@@ -4,7 +4,6 @@ import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { useDebounce } from '@/hooks/useDebounce'
 import { analyticsApi } from '@/api/endpoints/analytics'
 import { ROLES } from '@/constants/roles'
-import { ROUTES } from '@/constants/routes'
 import { PageHeader } from '@/components/common/PageHeader'
 import { Pagination } from '@/components/common/Pagination'
 import { RoleBadge } from '@/components/common/RoleBadge'
@@ -432,10 +431,6 @@ export function WorkloadPage() {
             ? 'Monitor team capacity, distribution of active responsibilities, and identify workload concentration across your organization.'
             : 'Track your assigned responsibilities, personal task commitments, and active workload distribution.'
         }
-        breadcrumbs={[
-          { label: 'Dashboard', href: ROUTES.DASHBOARD },
-          { label: 'Workload' },
-        ]}
         actions={
           <div className="flex items-center gap-3">
             <Badge variant={scope === 'ORGANIZATION' ? 'primary' : 'info'} dot>

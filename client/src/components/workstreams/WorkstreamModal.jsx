@@ -48,6 +48,10 @@ export function WorkstreamModal({
       setError('Workstream name is required.')
       return
     }
+    if (!code.trim() || code.trim().length < 2) {
+      setError('Workstream code is required (at least 2 characters).')
+      return
+    }
 
     setIsLoading(true)
     setError(null)
@@ -55,7 +59,7 @@ export function WorkstreamModal({
     try {
       const payload = {
         name: name.trim(),
-        code: code.trim().toUpperCase() || undefined,
+        code: code.trim().toUpperCase(),
         description: description.trim() || undefined,
         leadUserId: leadUserId || null,
         status,
@@ -84,7 +88,7 @@ export function WorkstreamModal({
         if (!isLoading) onClose()
       }}
       title={isEditing ? 'Edit Project Workstream' : 'Create Project Workstream'}
-      maxWidth="md"
+      size="md"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
@@ -109,13 +113,14 @@ export function WorkstreamModal({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Workstream Code (Optional)
+              Workstream Code <span className="text-rose-500">*</span>
             </label>
             <Input
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
               placeholder="e.g. FE, BE, QA"
               maxLength={12}
+              required
               className="text-xs font-mono uppercase"
             />
           </div>

@@ -17,6 +17,11 @@ const MANAGEMENT_ROLES = [
   "TEAM_LEAD",
 ];
 
+const ADMIN_ROLES = [
+  "SUPER_ADMIN",
+  "ADMIN",
+];
+
 const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 100;
@@ -138,6 +143,19 @@ const buildPagination = ({
   };
 };
 
+const buildEmptySearchResult = ({
+  page,
+  limit,
+  key,
+}) => ({
+  [key]: [],
+  pagination: buildPagination({
+    page,
+    limit,
+    totalItems: 0,
+  }),
+});
+
 const buildLikeSearch = (
   searchQuery
 ) => {
@@ -223,39 +241,83 @@ const getSearchProjects =
     page,
     limit,
     offset,
+    user,
   }) => {
     const searchValue =
       buildLikeSearch(
         searchQuery
       );
 
+    let where = {
+      organizationId,
+      [Op.or]: [
+        {
+          name: {
+            [Op.like]:
+              searchValue,
+          },
+        },
+        {
+          code: {
+            [Op.like]:
+              searchValue,
+          },
+        },
+        {
+          description: {
+            [Op.like]:
+              searchValue,
+          },
+        },
+      ],
+    };
+
+    if (
+      user &&
+      !MANAGEMENT_ROLES.includes(
+        user.role
+      )
+    ) {
+      const memberships =
+        await ProjectMember.findAll(
+          {
+            where: {
+              userId: user.id,
+            },
+            attributes: [
+              'projectId',
+            ],
+            raw: true,
+          }
+        );
+
+      const allowedProjectIds =
+        memberships.map(
+          (m) => m.projectId
+        );
+
+      if (
+        allowedProjectIds.length ===
+        0
+      ) {
+        return buildEmptySearchResult({
+          page,
+          limit,
+          key: 'projects',
+        });
+      }
+
+      where.id = {
+        [Op.in]:
+          allowedProjectIds,
+      };
+    }
+
     const {
       count,
       rows,
     } = await Project.findAndCountAll({
-      where: {
-        organizationId,
-        [Op.or]: [
-          {
-            name: {
-              [Op.like]:
-                searchValue,
-            },
-          },
-          {
-            code: {
-              [Op.like]:
-                searchValue,
-            },
-          },
-          {
-            description: {
-              [Op.like]:
-                searchValue,
-            },
-          },
-        ],
-      },
+      where,
 
       attributes: [
         "id",
@@ -616,6 +678,9 @@ const globalSearch = async (
     query.limit
   );
 
+  const canSearchUsers =
+    ADMIN_ROLES.includes(user.role);
+
   const [
     users,
     projects,
@@ -624,18 +689,25 @@ const globalSearch = async (
     documents,
     submissions,
   ] = await Promise.all([
-    getSearchUsers({
-      organizationId:
-        user.organizationId,
-      searchQuery,
-      page,
-      limit,
-      offset,
-    }),
+    canSearchUsers
+      ? getSearchUsers({
+          organizationId:
+            user.organizationId,
+          searchQuery,
+          page,
+          limit,
+          offset,
+        })
+      : buildEmptySearchResult({
+          page,
+          limit,
+          key: 'users',
+        }),
 
     getSearchProjects({
       organizationId:
         user.organizationId,
+      user,
       searchQuery,
       page,
       limit,

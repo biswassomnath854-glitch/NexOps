@@ -23,6 +23,7 @@ const ClientProjectAccess = require("./ClientProjectAccess");
 const ClientDeliverableFeedback = require("./ClientDeliverableFeedback");
 const ClientPortalAuditLog = require("./ClientPortalAuditLog");
 const ClientInvitation = require("./ClientInvitation");
+const OrganizationJoinRequest = require("./OrganizationJoinRequest");
 
 /*
  * Organization ↔ User
@@ -938,6 +939,34 @@ ClientInvitation.belongsTo(User, {
   as: "acceptor",
 });
 
+/*
+ * OrganizationJoinRequest ↔ Organization / User
+ */
+Organization.hasMany(OrganizationJoinRequest, {
+  foreignKey: "organizationId",
+  as: "joinRequests",
+});
+
+OrganizationJoinRequest.belongsTo(Organization, {
+  foreignKey: "organizationId",
+  as: "organization",
+});
+
+User.hasMany(OrganizationJoinRequest, {
+  foreignKey: "userId",
+  as: "joinRequests",
+});
+
+OrganizationJoinRequest.belongsTo(User, {
+  foreignKey: "userId",
+  as: "user",
+});
+
+OrganizationJoinRequest.belongsTo(User, {
+  foreignKey: "reviewedBy",
+  as: "reviewer",
+});
+
 const db = {
   sequelize,
   User,
@@ -963,6 +992,7 @@ const db = {
   ClientDeliverableFeedback,
   ClientPortalAuditLog,
   ClientInvitation,
+  OrganizationJoinRequest,
 };
 
 module.exports = db;

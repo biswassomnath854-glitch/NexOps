@@ -81,7 +81,7 @@ export function TaskStatusBreakdown({ taskStatistics, projectStatistics }) {
             Task Status Pipelines
           </CardTitle>
           <CardDescription>
-            Live status distribution across {totalTasks} active tasks.
+            Live status distribution across {totalTasks} total tasks.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-3.5">

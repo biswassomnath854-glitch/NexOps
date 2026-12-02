@@ -175,7 +175,7 @@ export function AttachmentList({
             <AttachmentItem
               key={attachment.id}
               attachment={attachment}
-              canDelete={!isViewer && canUpdate}
+              canDelete={!isViewer && canUpdate && !attachment.isSubmissionAttachment}
               onDownload={handleDownload}
               onDelete={handleDelete}
             />

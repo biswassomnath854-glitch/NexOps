@@ -7,6 +7,7 @@ import { taskSubmissionsApi } from '@/api/endpoints/taskSubmissions'
 import { UploadCloud, Paperclip, X, FileText } from 'lucide-react'
 
 const ALLOWED_EXTENSIONS = '.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.png,.jpg,.jpeg,.webp'
+const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024 // Matches server/src/config/upload.js (10MB)
 
 export function SubmitWorkModal({ isOpen, onClose, taskId, onSubmissionSuccess }) {
   const [note, setNote] = useState('')
@@ -18,7 +19,29 @@ export function SubmitWorkModal({ isOpen, onClose, taskId, onSubmissionSuccess }
   const handleFileChange = (e) => {
     if (e.target.files) {
       const selected = Array.from(e.target.files)
-      setFiles((prev) => [...prev, ...selected].slice(0, 10))
+      const validFiles = []
+      const oversizedNames = []
+
+      for (const file of selected) {
+        if (file.size > MAX_FILE_SIZE_BYTES) {
+          oversizedNames.push(file.name)
+        } else {
+          validFiles.push(file)
+        }
+      }
+
+      if (oversizedNames.length > 0) {
+        setError(
+          `File(s) exceed the 10MB limit and were skipped: ${oversizedNames.join(', ')}`
+        )
+      } else {
+        setError(null)
+      }
+
+      if (validFiles.length > 0) {
+        setFiles((prev) => [...prev, ...validFiles].slice(0, 10))
+      }
+      e.target.value = ''
     }
   }
 
@@ -29,11 +52,18 @@ export function SubmitWorkModal({ isOpen, onClose, taskId, onSubmissionSuccess }
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError(null)
+
+    const trimmedNote = note.trim()
+    if (!trimmedNote || trimmedNote.length < 2) {
+      setError('Please enter a submission note of at least 2 characters.')
+      return
+    }
+
     setIsSubmitting(true)
 
     try {
       const formData = new FormData()
-      formData.append('note', note.trim())
+      formData.append('note', trimmedNote)
       files.forEach((file) => {
         formData.append('files', file)
       })
@@ -58,7 +88,7 @@ export function SubmitWorkModal({ isOpen, onClose, taskId, onSubmissionSuccess }
         if (!isSubmitting) onClose()
       }}
       title="Submit Completed Work & Deliverables"
-      maxWidth="md"
+      size="md"
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
@@ -69,12 +99,13 @@ export function SubmitWorkModal({ isOpen, onClose, taskId, onSubmissionSuccess }
 
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1">
-            Work Summary & Notes
+            Work Summary & Notes <span className="text-rose-500">*</span>
           </label>
           <Textarea
             value={note}
             onChange={(e) => setNote(e.target.value)}
             rows={3}
+            required
             placeholder="Explain what was completed, key highlights, or testing notes..."
             className="text-xs"
           />
@@ -93,7 +124,7 @@ export function SubmitWorkModal({ isOpen, onClose, taskId, onSubmissionSuccess }
               Click to select deliverable files
             </p>
             <p className="text-[11px] text-slate-400 mt-0.5">
-              Supports PDF, DOC, DOCX, XLS, XLSX, CSV, TXT, PNG, JPG, WEBP (Max 10 files, 25MB each)
+              Supports PDF, DOC, DOCX, XLS, XLSX, CSV, TXT, PNG, JPG, WEBP (Max 10 files, 10MB each)
             </p>
           </div>
           <input

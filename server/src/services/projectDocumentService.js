@@ -218,7 +218,10 @@ const getProjectDocumentById = async ({
     throw createServiceError("Document not found.", 404, "DOCUMENT_NOT_FOUND");
   }
 
-  if (document.organizationId !== organizationId) {
+  if (
+    (!user || user.role !== "SUPER_ADMIN") &&
+    document.organizationId !== organizationId
+  ) {
     throw createServiceError(
       "You do not have access to this document.",
       403,
@@ -275,7 +278,10 @@ const deleteProjectDocument = async ({
     throw createServiceError("Document not found.", 404, "DOCUMENT_NOT_FOUND");
   }
 
-  if (document.organizationId !== organizationId) {
+  if (
+    (!user || user.role !== "SUPER_ADMIN") &&
+    document.organizationId !== organizationId
+  ) {
     throw createServiceError(
       "You do not have access to this document.",
       403,

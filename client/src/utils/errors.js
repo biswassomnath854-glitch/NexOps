@@ -73,3 +73,37 @@ export function parseApiError(error) {
     fieldErrors: {},
   }
 }
+
+/**
+ * Extracts a meaningful error message when an Axios blob download request fails
+ * and the server returns a JSON error payload inside a Blob.
+ */
+export async function extractBlobErrorMessage(
+  error,
+  fallback = 'Failed to download document. Please try again.'
+) {
+  const errorBlob =
+    error instanceof Blob
+      ? error
+      : error?.response?.data instanceof Blob
+      ? error.response.data
+      : error?.raw instanceof Blob
+      ? error.raw
+      : null
+
+  if (errorBlob && typeof errorBlob.text === 'function') {
+    try {
+      const text = await errorBlob.text()
+      if (text) {
+        const parsed = JSON.parse(text)
+        if (parsed?.message) {
+          return parsed.message
+        }
+      }
+    } catch {
+      // Not a JSON blob; fall through to standard error message
+    }
+  }
+
+  return error?.message || error?.response?.data?.message || fallback
+}

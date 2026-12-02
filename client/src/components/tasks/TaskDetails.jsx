@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { TaskStatusBadge } from './TaskStatusBadge'
@@ -10,6 +10,7 @@ import { ActivityTimeline } from './collaboration/ActivityTimeline'
 import { AttachmentList } from './collaboration/AttachmentList'
 import { TaskSubmissionList } from './collaboration/TaskSubmissionList'
 import { SubmitWorkModal } from './SubmitWorkModal'
+import { taskSubmissionsApi } from '@/api/endpoints/taskSubmissions'
 import { formatDateTime } from '@/utils/formatters'
 import {
   Edit2,
@@ -66,13 +67,62 @@ export function TaskDetails({
 }) {
   const [activeTab, setActiveTab] = useState('comments')
   const [isSubmitWorkOpen, setIsSubmitWorkOpen] = useState(false)
-  const [submissionsCount, setSubmissionsCount] = useState(0)
+  const [submissionsCount, setSubmissionsCount] = useState(() =>
+    Array.isArray(task?.submissions) ? task.submissions.length : 0
+  )
+  const [latestSubmission, setLatestSubmission] = useState(() =>
+    Array.isArray(task?.submissions) && task.submissions.length > 0 ? task.submissions[0] : null
+  )
+  const [submissionsRefreshKey, setSubmissionsRefreshKey] = useState(0)
+
+  const handleSubmissionsChange = useCallback((items) => {
+    const list = Array.isArray(items) ? items : []
+    setSubmissionsCount(list.length)
+    setLatestSubmission(list.length > 0 ? list[0] : null)
+  }, [])
+
+  useEffect(() => {
+    if (!task?.id) {
+      setSubmissionsCount(0)
+      setLatestSubmission(null)
+      return
+    }
+    if (Array.isArray(task.submissions)) {
+      setSubmissionsCount(task.submissions.length)
+      setLatestSubmission(task.submissions.length > 0 ? task.submissions[0] : null)
+      return
+    }
+
+    let ignore = false
+    taskSubmissionsApi
+      .getTaskSubmissions(task.id)
+      .then((res) => {
+        if (ignore) return
+        const items = res?.data?.submissions || res?.submissions || []
+        const list = Array.isArray(items) ? items : []
+        setSubmissionsCount(list.length)
+        setLatestSubmission(list.length > 0 ? list[0] : null)
+      })
+      .catch(() => {
+        // Keep existing count on transient fetch failure
+      })
+
+    return () => {
+      ignore = true
+    }
+  }, [task?.id, task?.submissions])
 
   if (!task) return null
 
   const isCompleted = task.status === 'COMPLETED'
   const isCancelled = task.status === 'CANCELLED'
-  const canSubmitWork = !isViewer && (isManagement || task.assignedTo === currentUser?.id)
+  const canSubmitWork =
+    !isViewer &&
+    !isCompleted &&
+    !isCancelled &&
+    (isManagement || task.assignedTo === currentUser?.id)
+  const hasRevisionRequired =
+    latestSubmission?.status === 'REVISION_REQUIRED' && !isCompleted && !isCancelled
 
   const TABS = [
     { id: 'comments', label: 'Comments', icon: MessageSquare },
@@ -188,6 +238,44 @@ export function TaskDetails({
         </CardContent>
       </Card>
 
+      {/* Revision Required Alert Banner */}
+      {hasRevisionRequired && (
+        <div className="p-4 rounded-xl border border-amber-200 bg-amber-50/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-in fade-in duration-150">
+          <div className="flex items-start gap-2.5">
+            <Info className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div className="text-xs text-amber-900 space-y-1">
+              <p className="font-bold">Revision Requested on Latest Submission</p>
+              {latestSubmission?.reviewNote && (
+                <p className="text-amber-800 leading-relaxed">
+                  Reviewer feedback: &ldquo;{latestSubmission.reviewNote}&rdquo;
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setActiveTab('submissions')}
+              className="text-xs h-8 bg-white border-amber-200 text-amber-900 hover:bg-amber-100/60"
+            >
+              View Feedback
+            </Button>
+            {canSubmitWork && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setIsSubmitWorkOpen(true)}
+                leftIcon={UploadCloud}
+                className="text-xs h-8"
+              >
+                Resubmit Work
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* 2. Main Content & Sidebar Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column: Description & Collaboration Hub */}
@@ -224,11 +312,10 @@ export function TaskDetails({
                       key={tab.id}
                       type="button"
                       onClick={() => setActiveTab(tab.id)}
-                      className={`flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
-                        isActive
-                          ? 'border-[#635BFF] text-[#635BFF] bg-white rounded-t-lg shadow-2xs'
-                          : 'border-transparent text-slate-500 hover:text-slate-900 hover:border-slate-300'
-                      }`}
+                      className={`flex items-center gap-2 px-3.5 py-2.5 text-xs font-semibold border-b-2 transition-all cursor-pointer whitespace-nowrap ${isActive
+                        ? 'border-[#635BFF] text-[#635BFF] bg-white rounded-t-lg shadow-2xs'
+                        : 'border-transparent text-slate-500 hover:text-slate-900 hover:border-slate-300'
+                        }`}
                     >
                       <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-[#635BFF]' : 'text-slate-400'}`} />
                       <span>{tab.label}</span>
@@ -251,13 +338,6 @@ export function TaskDetails({
                 </div>
               )}
 
-              {/* Tab 2: Activity Timeline */}
-              {activeTab === 'activity' && (
-                <div className="animate-in fade-in duration-150">
-                  <ActivityTimeline taskId={task.id} />
-                </div>
-              )}
-
               {/* Tab 2: Work Submissions */}
               {activeTab === 'submissions' && (
                 <div className="animate-in fade-in duration-150">
@@ -265,7 +345,9 @@ export function TaskDetails({
                     taskId={task.id}
                     isManagement={isManagement}
                     isViewer={isViewer}
-                    onSubmissionsChange={(items) => setSubmissionsCount(items.length)}
+                    refreshKey={submissionsRefreshKey}
+                    onSubmissionsChange={handleSubmissionsChange}
+                    onReviewComplete={onRefresh}
                   />
                 </div>
               )}
@@ -402,6 +484,7 @@ export function TaskDetails({
         taskId={task.id}
         onSubmissionSuccess={() => {
           setActiveTab('submissions')
+          setSubmissionsRefreshKey((prev) => prev + 1)
           if (onRefresh) onRefresh()
         }}
       />

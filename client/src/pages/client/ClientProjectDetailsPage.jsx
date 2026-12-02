@@ -23,10 +23,12 @@ import { clientApi } from '@/api/endpoints/client'
 import { Card, CardContent } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
+import { Alert } from '@/components/ui/Alert'
 import { ErrorState } from '@/components/feedback/ErrorState'
 import { ClientFeedbackModal } from '@/components/client/ClientFeedbackModal'
 import { ROUTES } from '@/constants/routes'
 import { formatDate } from '@/utils/formatters'
+import { extractBlobErrorMessage } from '@/utils/errors'
 
 function formatFileSize(bytes) {
   if (!bytes || bytes === 0) return '0 B'
@@ -36,12 +38,15 @@ function formatFileSize(bytes) {
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`
 }
 
+const DELIVERABLE_CATEGORIES = ['DELIVERABLE', 'REPORT', 'DESIGN', 'SPECIFICATION']
+
 export function ClientProjectDetailsPage() {
   const { projectId } = useParams()
   const [project, setProject] = useState(null)
   const [documents, setDocuments] = useState([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState(null)
+  const [downloadError, setDownloadError] = useState(null)
   const [downloadingDocId, setDownloadingDocId] = useState(null)
   const [feedbackMap, setFeedbackMap] = useState({})
   const [searchQuery, setSearchQuery] = useState('')
@@ -69,9 +74,12 @@ export function ClientProjectDetailsPage() {
       setProject(projectRes.data?.project || null)
       setDocuments(docs)
 
-      // Fetch feedback status for deliverables
+      // Fetch feedback status only for deliverable category documents
+      const deliverableDocs = docs.filter((doc) =>
+        DELIVERABLE_CATEGORIES.includes((doc.category || '').toUpperCase())
+      )
       const feedbackEntries = await Promise.all(
-        docs.map(async (doc) => {
+        deliverableDocs.map(async (doc) => {
           try {
             const fbRes = await clientApi.getDeliverableFeedback(projectId, doc.id)
             return [doc.id, fbRes.data?.data || fbRes.data || { currentStatus: 'PENDING_REVIEW' }]
@@ -96,14 +104,43 @@ export function ClientProjectDetailsPage() {
   }, [fetchData])
 
   const handleDownload = async (doc) => {
+    setDownloadError(null)
     try {
       setDownloadingDocId(doc.id)
       const response = await clientApi.downloadDocument(projectId, doc.id)
 
-      // Create download link from blob
-      const blob = new Blob([response.data], {
-        type: doc.mimeType || 'application/octet-stream',
-      })
+      if (
+        response instanceof Blob &&
+        response.type?.includes('application/json') &&
+        !(doc.mimeType || '').includes('json')
+      ) {
+        const text = await response.text()
+        try {
+          const parsed = JSON.parse(text)
+          if (parsed?.success === false || parsed?.message) {
+            throw new Error(parsed.message || 'Failed to download document.')
+          }
+        } catch (parseErr) {
+          if (parseErr instanceof SyntaxError) {
+            // Non-JSON payload; proceed with download
+          } else {
+            throw parseErr
+          }
+        }
+      }
+
+      // apiClient unwraps response.data directly, so response is already the Blob
+      const blob =
+        response instanceof Blob
+          ? response.type
+            ? response
+            : new Blob([response], {
+              type: doc.mimeType || 'application/octet-stream',
+            })
+          : new Blob([response], {
+            type: doc.mimeType || 'application/octet-stream',
+          })
+
       const url = window.URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
@@ -114,7 +151,11 @@ export function ClientProjectDetailsPage() {
       window.URL.revokeObjectURL(url)
     } catch (err) {
       console.error('Document download failed:', err)
-      alert('Failed to download document. Please try again.')
+      const message = await extractBlobErrorMessage(
+        err,
+        `Failed to download "${doc.originalName || doc.title}". Please try again.`
+      )
+      setDownloadError(message)
     } finally {
       setDownloadingDocId(null)
     }
@@ -127,7 +168,7 @@ export function ClientProjectDetailsPage() {
       if (categoryFilter !== 'ALL') {
         const cat = (doc.category || '').toUpperCase()
         if (categoryFilter === 'OTHER') {
-          if (['DELIVERABLE', 'SPECIFICATION', 'REPORT'].includes(cat)) {
+          if (['DELIVERABLE', 'SPECIFICATION', 'REPORT', 'DESIGN', 'REQUIREMENT', 'REFERENCE'].includes(cat)) {
             return false
           }
         } else if (cat !== categoryFilter) {
@@ -196,8 +237,8 @@ export function ClientProjectDetailsPage() {
           <div className="space-y-2">
             <div className="flex items-center gap-2">
               <Badge
-                variant="outline"
-                className="bg-indigo-50 text-indigo-700 border-indigo-200 font-mono text-xs font-semibold px-2.5 py-0.5"
+                variant="primary"
+                className="font-mono text-xs font-semibold px-2.5 py-0.5"
               >
                 {project.code}
               </Badge>
@@ -288,6 +329,22 @@ export function ClientProjectDetailsPage() {
           </span>
         </div>
 
+        {downloadError && (
+          <Alert variant="danger" title="Download Failed" className="items-center">
+            <div className="flex items-center justify-between gap-3">
+              <span>{downloadError}</span>
+              <button
+                type="button"
+                onClick={() => setDownloadError(null)}
+                className="p-1 rounded hover:bg-rose-100 text-rose-700 shrink-0"
+                aria-label="Dismiss download error"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </Alert>
+        )}
+
         {/* Filter Toolbar */}
         {documents.length > 0 && (
           <div className="bg-white p-4 rounded-xl border border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
@@ -298,6 +355,9 @@ export function ClientProjectDetailsPage() {
                 { id: 'DELIVERABLE', label: 'Deliverables' },
                 { id: 'SPECIFICATION', label: 'Specifications' },
                 { id: 'REPORT', label: 'Reports' },
+                { id: 'DESIGN', label: 'Design' },
+                { id: 'REQUIREMENT', label: 'Requirements' },
+                { id: 'REFERENCE', label: 'Reference' },
                 { id: 'OTHER', label: 'Other' },
               ].map((tab) => (
                 <button
@@ -306,11 +366,10 @@ export function ClientProjectDetailsPage() {
                   role="tab"
                   aria-selected={categoryFilter === tab.id}
                   onClick={() => setCategoryFilter(tab.id)}
-                  className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-all ${
-                    categoryFilter === tab.id
-                      ? 'bg-indigo-600 text-white shadow-2xs font-semibold'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
+                  className={`text-xs px-3 py-1.5 rounded-lg font-medium transition-all ${categoryFilter === tab.id
+                    ? 'bg-indigo-600 text-white shadow-2xs font-semibold'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
                 >
                   {tab.label}
                 </button>
@@ -402,7 +461,7 @@ export function ClientProjectDetailsPage() {
                           {doc.title}
                         </h3>
                         <Badge
-                          variant="secondary"
+                          variant="neutral"
                           className="text-[10px] font-semibold uppercase tracking-wider shrink-0"
                         >
                           {doc.category || 'DELIVERABLE'}
@@ -445,9 +504,8 @@ export function ClientProjectDetailsPage() {
                           aria-label={`Download ${doc.title}`}
                         >
                           <Download
-                            className={`w-3.5 h-3.5 mr-1.5 ${
-                              downloadingDocId === doc.id ? 'animate-bounce' : ''
-                            }`}
+                            className={`w-3.5 h-3.5 mr-1.5 ${downloadingDocId === doc.id ? 'animate-bounce' : ''
+                              }`}
                           />
                           {downloadingDocId === doc.id ? 'Downloading...' : 'Download'}
                         </Button>
@@ -462,24 +520,24 @@ export function ClientProjectDetailsPage() {
 
                           {isAccepted ? (
                             <Badge
-                              variant="outline"
-                              className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[11px] font-semibold flex items-center gap-1"
+                              variant="success"
+                              className="text-[11px] font-semibold flex items-center gap-1"
                             >
                               <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                               Accepted
                             </Badge>
                           ) : isRevision ? (
                             <Badge
-                              variant="outline"
-                              className="bg-amber-50 text-amber-700 border-amber-200 text-[11px] font-semibold flex items-center gap-1"
+                              variant="warning"
+                              className="text-[11px] font-semibold flex items-center gap-1"
                             >
                               <AlertTriangle className="w-3 h-3 text-amber-600" />
                               Revision Requested
                             </Badge>
                           ) : (
                             <Badge
-                              variant="outline"
-                              className="bg-slate-50 text-slate-600 border-slate-200 text-[11px] font-semibold"
+                              variant="neutral"
+                              className="text-[11px] font-semibold"
                             >
                               Pending Review
                             </Badge>
@@ -559,41 +617,43 @@ export function ClientProjectDetailsPage() {
                           </div>
                         )}
 
-                        {/* Deliverable Review Action Buttons */}
-                        <div className="flex items-center justify-end gap-2 pt-1">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              setFeedbackModal({
-                                isOpen: true,
-                                type: 'revision',
-                                document: doc,
-                              })
-                            }
-                            className="text-xs h-7 px-2.5 border-slate-200 text-slate-700 hover:bg-amber-50 hover:text-amber-800 hover:border-amber-200"
-                          >
-                            Request Revision
-                          </Button>
-
-                          {!isAccepted && (
+                        {/* Deliverable Review Action Buttons (deliverable categories only) */}
+                        {DELIVERABLE_CATEGORIES.includes((doc.category || '').toUpperCase()) && (
+                          <div className="flex items-center justify-end gap-2 pt-1">
                             <Button
                               variant="outline"
                               size="sm"
                               onClick={() =>
                                 setFeedbackModal({
                                   isOpen: true,
-                                  type: 'accept',
+                                  type: 'revision',
                                   document: doc,
                                 })
                               }
-                              className="text-xs h-7 px-2.5 bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                              className="text-xs h-7 px-2.5 border-slate-200 text-slate-700 hover:bg-amber-50 hover:text-amber-800 hover:border-amber-200"
                             >
-                              <CheckCircle2 className="w-3 h-3 mr-1 text-emerald-600" />
-                              Accept Deliverable
+                              Request Revision
                             </Button>
-                          )}
-                        </div>
+
+                            {!isAccepted && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() =>
+                                  setFeedbackModal({
+                                    isOpen: true,
+                                    type: 'accept',
+                                    document: doc,
+                                  })
+                                }
+                                className="text-xs h-7 px-2.5 bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100"
+                              >
+                                <CheckCircle2 className="w-3 h-3 mr-1 text-emerald-600" />
+                                Accept Deliverable
+                              </Button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </CardContent>

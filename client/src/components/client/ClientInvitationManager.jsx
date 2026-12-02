@@ -148,12 +148,12 @@ export function ClientInvitationManager({
         err.message ||
         'Failed to create invitation.'
 
-      if (code === 'INVITATION_CONFLICT') {
-        msg = 'An active pending invitation already exists for this email address. Use "Copy Link" on the pending invitation row.'
-      } else if (code === 'ACCOUNT_ROLE_CONFLICT') {
+      if (code === 'ACCOUNT_ROLE_CONFLICT') {
         msg = 'A user with this email already exists as an internal workspace member.'
       } else if (code === 'CROSS_ORGANIZATION_ACCOUNT_CONFLICT') {
         msg = 'A client account with this email exists in another organization.'
+      } else if (code === 'CLIENT_ACCESS_ALREADY_EXISTS') {
+        msg = 'This client user already has active access to this project.'
       }
       setCreateError(msg)
     } finally {
@@ -210,6 +210,7 @@ export function ClientInvitationManager({
         projectName: inv.project?.name || projectName || 'Organization-level',
         expiresAt: data?.expiresAt || data?.invitation?.expiresAt,
         invitationLink: link,
+        isRegenerated: true,
       })
 
       if (link) {
@@ -269,7 +270,7 @@ export function ClientInvitationManager({
     switch (status) {
       case 'PENDING':
         return (
-          <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200 text-[10px]">
+          <Badge variant="warning" className="text-[10px]">
             <Clock className="w-2.5 h-2.5 mr-1" />
             Pending
           </Badge>
@@ -305,11 +306,10 @@ export function ClientInvitationManager({
       {/* Toast feedback */}
       {feedback && (
         <div
-          className={`p-3 rounded-xl text-xs flex items-center justify-between border ${
-            feedback.type === 'error'
-              ? 'bg-rose-50 text-rose-700 border-rose-200'
-              : 'bg-emerald-50 text-emerald-700 border-emerald-200'
-          }`}
+          className={`p-3 rounded-xl text-xs flex items-center justify-between border ${feedback.type === 'error'
+            ? 'bg-rose-50 text-rose-700 border-rose-200'
+            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+            }`}
         >
           <span>{feedback.message}</span>
           <button onClick={() => setFeedback(null)} className="opacity-70 hover:opacity-100">
@@ -464,10 +464,10 @@ export function ClientInvitationManager({
                                 onClick={() => handleResendOrCopy(inv)}
                                 disabled={reissuingId === inv.id}
                                 className="text-indigo-600 border-indigo-200 hover:bg-indigo-50 text-[11px] h-7 px-2 font-medium"
-                                title="Get fresh single-use invitation link and copy to clipboard"
+                                title="Generate a new single-use invitation link (replaces any previous link) and copy to clipboard"
                               >
                                 <Copy className={`w-3 h-3 mr-1 ${reissuingId === inv.id ? 'animate-spin' : ''}`} />
-                                {reissuingId === inv.id ? 'Generating...' : 'Copy Link'}
+                                {reissuingId === inv.id ? 'Generating...' : 'Regenerate Link'}
                               </Button>
                               <Button
                                 variant="ghost"
@@ -605,7 +605,9 @@ export function ClientInvitationManager({
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-slate-900">
-                    Invitation Created Successfully
+                    {createdResult.isRegenerated
+                      ? 'New Invitation Link Generated'
+                      : 'Invitation Created Successfully'}
                   </h3>
                   <p className="text-xs text-slate-600">
                     Share this secure link with the client
@@ -688,12 +690,12 @@ export function ClientInvitationManager({
         isOpen={Boolean(revokeTarget)}
         title="Revoke Client Invitation"
         message={`Are you sure you want to revoke the invitation for "${revokeTarget?.email}"? The client will no longer be able to onboard using this link.`}
-        confirmLabel="Revoke Invitation"
-        cancelLabel="Keep Active"
-        variant="danger"
+        confirmText="Revoke Invitation"
+        cancelText="Keep Active"
+        tone="danger"
         isLoading={isRevoking}
         onConfirm={handleRevokeInvitation}
-        onCancel={() => setRevokeTarget(null)}
+        onClose={() => setRevokeTarget(null)}
       />
     </div>
   )

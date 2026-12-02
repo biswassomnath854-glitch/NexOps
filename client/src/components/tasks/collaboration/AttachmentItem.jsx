@@ -51,10 +51,15 @@ export function AttachmentItem({
         {/* File Details */}
         <div className="min-w-0 flex-1">
           <p
-            className="text-xs font-semibold text-slate-900 truncate"
+            className="text-xs font-semibold text-slate-900 truncate flex items-center gap-1.5"
             title={attachment.originalName}
           >
-            {attachment.originalName}
+            <span className="truncate">{attachment.originalName}</span>
+            {attachment.isSubmissionAttachment && (
+              <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 shrink-0">
+                Deliverable
+              </span>
+            )}
           </p>
 
           <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-400 flex-wrap">

@@ -31,7 +31,8 @@ const ACTIVE_TASK_STATUSES = [
 
 const validateAssignee = async (
   assignedTo,
-  organizationId
+  organizationId,
+  projectId = null
 ) => {
   if (
     assignedTo === undefined ||
@@ -64,6 +65,24 @@ const validateAssignee = async (
     error.statusCode = 400;
     error.code = "INVALID_TASK_ASSIGNEE";
     throw error;
+  }
+
+  if (projectId && !MANAGEMENT_ROLES.includes(assignee.role)) {
+    const membership = await ProjectMember.findOne({
+      where: {
+        projectId,
+        userId: assignedTo,
+      },
+    });
+
+    if (!membership) {
+      const error = new Error(
+        "Assigned user must be an active member of this project."
+      );
+      error.statusCode = 400;
+      error.code = "INVALID_TASK_ASSIGNEE";
+      throw error;
+    }
   }
 
   return assignee;
@@ -495,7 +514,11 @@ const buildTaskListWhere = (
     });
   }
 
-  if (assignedTo) {
+  if (assignedTo === "unassigned") {
+    conditions.push({
+      assignedTo: null,
+    });
+  } else if (assignedTo) {
     conditions.push({
       assignedTo,
     });
@@ -887,6 +910,35 @@ const createTask = async (
     throw error;
   }
 
+  if (creator.role === "VIEWER") {
+    const error = new Error(
+      "Viewer users cannot create tasks."
+    );
+    error.statusCode = 403;
+    error.code = "TASK_CREATE_FORBIDDEN";
+    throw error;
+  }
+
+  if (!MANAGEMENT_ROLES.includes(creator.role)) {
+    if (assignedTo !== undefined && assignedTo !== null && assignedTo !== "") {
+      const error = new Error(
+        "Only management users can assign tasks."
+      );
+      error.statusCode = 403;
+      error.code = "TASK_ASSIGNMENT_FORBIDDEN";
+      throw error;
+    }
+
+    if (status === "COMPLETED" || status === "CANCELLED") {
+      const error = new Error(
+        "Only management users can create completed or cancelled tasks."
+      );
+      error.statusCode = 403;
+      error.code = "TASK_STATUS_FORBIDDEN";
+      throw error;
+    }
+  }
+
   const project =
     await Project.findOne({
       where: {
@@ -908,7 +960,8 @@ const createTask = async (
 
   await validateAssignee(
     assignedTo,
-    creator.organizationId
+    creator.organizationId,
+    project.id
   );
 
   const validatedDueDate =
@@ -1078,12 +1131,40 @@ const updateTask = async (
   const previousDueDate =
     task.dueDate;
 
+  if (!MANAGEMENT_ROLES.includes(user.role)) {
+    if (
+      assignedTo !== undefined &&
+      assignedTo !== task.assignedTo
+    ) {
+      const error = new Error(
+        "Only management users can assign or reassign tasks."
+      );
+      error.statusCode = 403;
+      error.code = "TASK_ASSIGNMENT_FORBIDDEN";
+      throw error;
+    }
+
+    if (
+      status !== undefined &&
+      status !== task.status &&
+      (status === "COMPLETED" || status === "CANCELLED")
+    ) {
+      const error = new Error(
+        "Only management users can complete or cancel tasks directly. Submit work for approval instead."
+      );
+      error.statusCode = 403;
+      error.code = "TASK_STATUS_FORBIDDEN";
+      throw error;
+    }
+  }
+
   if (
     assignedTo !== undefined
   ) {
     await validateAssignee(
       assignedTo,
-      user.organizationId
+      user.organizationId,
+      task.projectId
     );
   }
 
@@ -1447,6 +1528,19 @@ const updateTaskStatus = async (
     error.statusCode = 403;
     error.code =
       "TASK_STATUS_UPDATE_FORBIDDEN";
+    throw error;
+  }
+
+  if (
+    !MANAGEMENT_ROLES.includes(user.role) &&
+    nextStatus !== task.status &&
+    (nextStatus === "COMPLETED" || nextStatus === "CANCELLED")
+  ) {
+    const error = new Error(
+      "Only management users can complete or cancel tasks directly. Submit work for approval instead."
+    );
+    error.statusCode = 403;
+    error.code = "TASK_STATUS_FORBIDDEN";
     throw error;
   }
 
